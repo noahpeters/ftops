@@ -1,3 +1,4 @@
+import { ingestSms, messageActivityId, type SmsMessage } from "./quoSms";
 import type { Env } from "../lib/types";
 import { decryptSecrets } from "../lib/crypto/secrets";
 import { sanitizeExternalError } from "../lib/security";
@@ -24,15 +25,7 @@ type Conversation = {
   participants: string[];
   name?: string | null;
 };
-type Message = {
-  id: string;
-  conversationId?: string;
-  direction: string;
-  text?: string | null;
-  createdAt: string;
-  updatedAt?: string;
-  media?: Array<{ url?: string; type?: string }>;
-};
+type Message = SmsMessage;
 type Call = {
   id: string;
   status: string;
@@ -99,6 +92,7 @@ export async function syncQuoIntegrationConversations(
 
   try {
     const config = await configForIntegration(env, integration);
+    await refreshPendingMessages(env, integration, config);
     const conversations = await listConversations(config, windowStart, attemptedAt);
     for (const conversation of conversations) {
       await syncConversation(
@@ -138,6 +132,30 @@ export async function syncQuoIntegrationConversations(
   }
 }
 
+// Creation-window queries cannot discover late delivery failures of older sends.
+async function refreshPendingMessages(
+  env: Env,
+  integration: IntegrationRow,
+  config: { apiKey: string; baseUrl: string }
+) {
+  const pending = await env.DB.prepare(
+    `SELECT message_id FROM quo_sms_messages WHERE integration_id=? AND workspace_id=? AND direction='outgoing' AND (status IS NULL OR status NOT IN ('delivered','failed','undelivered')) ORDER BY COALESCE(last_status_checked_at,''),message_updated_at LIMIT 100`
+  )
+    .bind(integration.id, integration.workspace_id)
+    .all<{ message_id: string }>();
+  for (const row of pending.results || []) {
+    const response = await quoGet(config, `/messages/${encodeURIComponent(row.message_id)}`);
+    const message = toMessage(response.data);
+    if (!message || message.id !== row.message_id) throw new Error("quo_message_status_invalid");
+    await ingestSms(env, integration.workspace_id, integration.id, message);
+    await env.DB.prepare(
+      `UPDATE quo_sms_messages SET last_status_checked_at=? WHERE integration_id=? AND workspace_id=? AND message_id=?`
+    )
+      .bind(nowISO(), integration.id, integration.workspace_id, row.message_id)
+      .run();
+  }
+}
+
 async function syncConversation(
   env: Env,
   integration: IntegrationRow,
@@ -164,6 +182,11 @@ async function syncConversation(
     return;
   }
 
+  for (const message of messages)
+    await ingestSms(env, integration.workspace_id, integration.id, {
+      ...message,
+      conversationId: conversation.id,
+    });
   const match = await findContactByPhone(env, integration.workspace_id, externalPhone);
   let customerId = match?.customer_id ?? null;
   let contactId = match?.id ?? null;
@@ -199,8 +222,9 @@ async function syncConversation(
 
   for (const message of messages.sort((a, b) => a.createdAt.localeCompare(b.createdAt))) {
     if (!message.id || !message.createdAt) continue;
-    const activityId = `quo-message:${message.id}`;
+    const activityId = messageActivityId(integration.id, message.id);
     const inserted = await insertMessageNote(env, {
+      integrationId: integration.id,
       activityId,
       workspaceId: integration.workspace_id,
       customerId,
@@ -334,6 +358,7 @@ async function listMessages(
 
 async function quoGet(config: { apiKey: string; baseUrl: string }, path: string) {
   const response = await fetch(`${config.baseUrl}${path}`, {
+    signal: AbortSignal.timeout(15000),
     headers: { Authorization: config.apiKey },
   });
   if (!response.ok) throw new Error(`quo_http_${response.status}`);
@@ -342,6 +367,7 @@ async function quoGet(config: { apiKey: string; baseUrl: string }, path: string)
 
 async function quoGetOptional(config: { apiKey: string; baseUrl: string }, path: string) {
   const response = await fetch(`${config.baseUrl}${path}`, {
+    signal: AbortSignal.timeout(15000),
     headers: { Authorization: config.apiKey },
   });
   if (response.status === 404) return null;
@@ -366,9 +392,12 @@ async function findContactByPhone(env: Env, workspaceId: string, phone: string) 
   )
     .bind(workspaceId)
     .all<ContactMatch>();
-  return (
-    (contacts.results ?? []).find((contact) => normalizePhone(contact.phone) === phone) ?? null
+  const matches = (contacts.results ?? []).filter(
+    (contact) => normalizePhone(contact.phone) === phone
   );
+  if (new Set(matches.map((contact) => contact.customer_id)).size > 1)
+    throw new Error("quo_ambiguous_customer_phone");
+  return matches[0] ?? null;
 }
 
 function qualifyConversation(conversation: Conversation, messages: Message[], phone: string) {
@@ -410,8 +439,8 @@ async function ensureLead(
   messages: Message[],
   phone: string
 ) {
-  const customerId = `quo-conversation:${conversation.id}`;
-  const contactId = `quo-conversation-contact:${conversation.id}`;
+  const customerId = `quo-conversation:${integration.id}:${conversation.id}`;
+  const contactId = `quo-conversation-contact:${integration.id}:${conversation.id}`;
   const name =
     usefulConversationName(conversation.name, phone) ||
     extractSenderName(messages) ||
@@ -497,6 +526,7 @@ export function extractSenderName(messages: Message[]) {
 async function insertMessageNote(
   env: Env,
   args: {
+    integrationId: string;
     activityId: string;
     workspaceId: string;
     customerId: string;
@@ -505,36 +535,13 @@ async function insertMessageNote(
     externalPhone: string;
   }
 ) {
-  const media = args.message.media ?? [];
-  const body = [
-    string(args.message.text) || null,
-    ...media.map((item) =>
-      string(item.url)
-        ? `Attachment${string(item.type) ? ` (${string(item.type)})` : ""}: ${string(item.url)}`
-        : null
-    ),
-    `Quo conversation ID: ${args.conversationId}.`,
-    `Participant: ${formatPhone(args.externalPhone)}.`,
-  ]
-    .filter(Boolean)
-    .join("\n\n");
-  const result = await env.DB.prepare(
-    `INSERT OR IGNORE INTO customer_activities
-       (id,workspace_id,customer_id,activity_type,subject,body,source,external_entity_id,occurred_at,created_at,is_human_authored)
-     VALUES (?,?,?,'note',?,?,'quo',?,?,?,0)`
-  )
-    .bind(
-      args.activityId,
-      args.workspaceId,
-      args.customerId,
-      `Quo ${args.message.direction} text`,
-      body,
-      args.message.id,
-      args.message.createdAt,
-      nowISO()
-    )
-    .run();
-  return result.meta?.changes === 1;
+  return await ingestSms(
+    env,
+    args.workspaceId,
+    args.integrationId,
+    { ...args.message, conversationId: args.conversationId },
+    args.customerId
+  );
 }
 
 async function recordIgnoredMessages(
@@ -576,12 +583,20 @@ async function recordMessage(
   }
 ) {
   const now = nowISO();
+  if (args.activityId) {
+    const stored = await env.DB.prepare(
+      `SELECT activity_id FROM quo_sms_messages WHERE integration_id=? AND message_id=?`
+    )
+      .bind(args.integration.id, args.message.id)
+      .first<{ activity_id: string }>();
+    args.activityId = stored?.activity_id || args.activityId;
+  }
   await env.DB.prepare(
     `INSERT INTO quo_message_ingestions
        (message_id,conversation_id,workspace_id,integration_id,direction,external_phone,
         outcome,reason,customer_id,contact_id,activity_id,message_created_at,processed_at,created_at)
      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
-     ON CONFLICT(message_id) DO UPDATE SET
+     ON CONFLICT(integration_id,message_id) DO UPDATE SET
        outcome=excluded.outcome,reason=excluded.reason,customer_id=excluded.customer_id,
        contact_id=excluded.contact_id,activity_id=excluded.activity_id,
        processed_at=excluded.processed_at`
@@ -627,6 +642,11 @@ function toMessage(value: unknown): Message | null {
   if (!id || !createdAt) return null;
   return {
     id,
+    from: string(row?.from) || undefined,
+    to: array(row?.to).map(string).filter(Boolean),
+    userId: string(row?.userId) || undefined,
+    phoneNumberId: string(row?.phoneNumberId) || undefined,
+    status: string(row?.status) || undefined,
     conversationId: string(row?.conversationId) || undefined,
     direction: string(row?.direction) || "unknown",
     text: string(row?.text) || null,

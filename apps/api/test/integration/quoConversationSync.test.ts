@@ -49,7 +49,7 @@ describe("Quo conversation reconciliation", () => {
     ).toMatchObject({ count: 2 });
     expect(
       await db
-        .prepare(`SELECT subject,body FROM customer_activities WHERE id='quo-message:AC-out'`)
+        .prepare(`SELECT subject,body FROM customer_activities WHERE external_entity_id='AC-out'`)
         .first()
     ).toMatchObject({
       subject: "Quo outgoing text",
@@ -155,7 +155,7 @@ describe("Quo conversation reconciliation", () => {
     ).toMatchObject({ display_name: "Kitchen inquiry", status: "lead", lead_source: "quo" });
     expect(await db.prepare(`SELECT phone,customer_id FROM contacts`).first()).toMatchObject({
       phone: "+14155550123",
-      customer_id: "quo-conversation:CN-1",
+      customer_id: `quo-conversation:${integration.id}:CN-1`,
     });
     expect(
       await db.prepare(`SELECT COUNT(*) count FROM customer_activities WHERE source='quo'`).first()
@@ -308,6 +308,115 @@ describe("Quo conversation reconciliation", () => {
     ).toMatchObject({ outcome: "ignored", reason: "outgoing_only_conversation" });
     await mf.dispose();
   });
+  it("follows message page tokens despite inaccurate totals and polls late failures", async () => {
+    const context = await createTestEnv({
+      env: { INTEGRATIONS_MASTER_KEY: MASTER_KEY, INTEGRATIONS_KEY_ID: "v1" },
+    });
+    if (!context) return;
+    const { env, db, mf } = context;
+    try {
+      const integration = await createQuoIntegration(env, db);
+      await db.batch([
+        db
+          .prepare(
+            `INSERT INTO customers(id,workspace_id,display_name,customer_type,status,created_at,updated_at) VALUES ('paged-customer','default','Paged','person','active',?,?)`
+          )
+          .bind(SYNC_TIME.toISOString(), SYNC_TIME.toISOString()),
+        db
+          .prepare(
+            `INSERT INTO contacts(id,workspace_id,customer_id,display_name,phone,status,created_at,updated_at) VALUES ('paged-contact','default','paged-customer','Paged','+14155550123','active',?,?)`
+          )
+          .bind(SYNC_TIME.toISOString(), SYNC_TIME.toISOString()),
+      ]);
+      const incoming = message("page-in", "incoming", "Hello from the boundary", "10:00:00");
+      const outgoing = {
+        ...message("page-out", "outgoing", "Sent directly in Quo", "10:05:00"),
+        status: "sent",
+      };
+      let failPolling = false;
+      const fetchMock = vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
+        const url = new URL(String(input));
+        if (url.pathname.endsWith("/conversations"))
+          return Response.json({
+            data: [{ id: "CN-1", phoneNumberId: "PN-1", participants: ["+14155550123"] }],
+            nextPageToken: null,
+            totalItems: 0,
+          });
+        if (url.pathname.endsWith("/calls"))
+          return Response.json({ data: [], nextPageToken: null, totalItems: 0 });
+        if (url.pathname.endsWith("/messages/page-out"))
+          return failPolling
+            ? new Response("unavailable", { status: 503 })
+            : Response.json({
+                data: { ...outgoing, status: "failed", updatedAt: "2026-08-29T12:00:00Z" },
+              });
+        expect(url.pathname).toBe("/v1/messages");
+        expect(url.searchParams.get("phoneNumberId")).toBe("PN-1");
+        expect(url.searchParams.getAll("participants")).toEqual(["+14155550123"]);
+        expect(url.searchParams.has("createdAfter")).toBe(true);
+        expect(url.searchParams.has("createdBefore")).toBe(true);
+        expect(url.searchParams.has("since")).toBe(false);
+        expect(url.searchParams.has("userId")).toBe(false);
+        return Response.json(
+          url.searchParams.has("pageToken")
+            ? { data: [outgoing], nextPageToken: null, totalItems: 0 }
+            : { data: [incoming], nextPageToken: "final", totalItems: 0 }
+        );
+      });
+      await syncQuoIntegrationConversations(env, integration, SYNC_TIME);
+      expect(
+        await db
+          .prepare(
+            `SELECT COUNT(*) count FROM customer_activities WHERE customer_id='paged-customer'`
+          )
+          .first()
+      ).toMatchObject({ count: 2 });
+      failPolling = true;
+      await expect(
+        syncQuoIntegrationConversations(env, integration, new Date("2026-08-29T12:00:00Z"))
+      ).rejects.toThrow("quo_http_503");
+      expect(
+        await db
+          .prepare(
+            `SELECT last_successful_sync_at,last_error FROM quo_conversation_sync_state WHERE integration_id=?`
+          )
+          .bind(integration.id)
+          .first()
+      ).toMatchObject({
+        last_successful_sync_at: SYNC_TIME.toISOString(),
+        last_error: expect.stringContaining("quo_http_503"),
+      });
+      failPolling = false;
+      await syncQuoIntegrationConversations(env, integration, new Date("2026-08-29T12:00:00Z"));
+      expect(
+        await db
+          .prepare(
+            `SELECT status,sender,recipients_json,quo_user_id FROM quo_sms_messages WHERE message_id='page-out'`
+          )
+          .first()
+      ).toMatchObject({
+        status: "failed",
+        sender: "+14155550000",
+        recipients_json: '["+14155550123"]',
+        quo_user_id: "US-test",
+      });
+      expect(
+        await db
+          .prepare(
+            `SELECT COUNT(*) count FROM customer_activities WHERE customer_id='paged-customer'`
+          )
+          .first()
+      ).toMatchObject({ count: 2 });
+      expect(
+        await db
+          .prepare(`SELECT body FROM customer_activities WHERE external_entity_id='page-out'`)
+          .first()
+      ).toMatchObject({ body: expect.stringContaining("Status: failed") });
+      expect(fetchMock).toHaveBeenCalled();
+    } finally {
+      await mf.dispose();
+    }
+  }, 60_000);
 });
 
 async function createQuoIntegration(env: Env, db: D1Database) {
@@ -401,6 +510,10 @@ function message(id: string, direction: string, text: string, time: string) {
     conversationId: "CN-1",
     phoneNumberId: "PN-1",
     direction,
+    from: direction === "incoming" ? "+14155550123" : "+14155550000",
+    to: direction === "incoming" ? ["+14155550000"] : ["+14155550123"],
+    userId: direction === "outgoing" ? "US-test" : null,
+    status: "delivered",
     text,
     createdAt: `2026-08-28T${time}Z`,
     updatedAt: `2026-08-28T${time}Z`,

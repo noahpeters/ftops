@@ -12,6 +12,8 @@ export default defineConfig({
   },
   test: {
     environment: "node",
+    // Ingress integration tests start Miniflare and apply the full migration history.
+    testTimeout: 30_000,
     include: ["test/**/*.test.ts"],
   },
 });

@@ -85,7 +85,7 @@ async function execSql(db: D1Database, sql: string) {
     .map((statement) => statement.trim())
     .filter((statement) => statement.length > 0);
 
-  for (const statement of statements) {
-    await db.prepare(statement).run();
-  }
+  // Preserve statement order while avoiding an emulator RPC for every statement.
+  // Keep each migration atomic, including migrations that rebuild tables.
+  if (statements.length) await db.batch(statements.map((statement) => db.prepare(statement)));
 }

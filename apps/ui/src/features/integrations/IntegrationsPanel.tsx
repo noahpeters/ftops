@@ -1,5 +1,7 @@
 "use client";
 
+import { QuoSmsMappings } from "./QuoSmsMappings";
+
 import { Button } from "@from-trees/ui";
 import { useNavigate } from "react-router";
 import { websiteAnalyticsPath } from "../analytics/model";
@@ -664,6 +666,12 @@ export function IntegrationsPanel({
                     >
                       {integration.is_active ? "Disable" : "Enable"}
                     </button>
+                    {integration.provider === "quo" && (
+                      <QuoSmsMappings
+                        workspaceId={integration.workspace_id}
+                        integrationId={integration.id}
+                      />
+                    )}
                     {integration.provider === "quo" && (
                       <button
                         type="button"

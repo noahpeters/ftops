@@ -1,3 +1,4 @@
+import { handleCustomerSms } from "./quoSms";
 import {
   classifyCustomer,
   recordStaffQualification,
@@ -242,6 +243,9 @@ export async function handleCustomers(
   if (!customer) return notFound("Customer not found");
   const workspaceId = String(customer.workspace_id);
   if (!canAccessWorkspace(actor, workspaceId)) return forbidden("forbidden");
+
+  if (segments.length === 2 && segments[1] === "sms")
+    return await handleCustomerSms(request, env, actor, workspaceId, customerId);
 
   if (segments.length === 1) {
     if (request.method === "GET") return json(await loadDetail(env, workspaceId, customerId));
