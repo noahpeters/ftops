@@ -1,3 +1,8 @@
+import {
+  isInquiryReplyAddress,
+  receiveInquiryReply,
+  processInquiryReply,
+} from "../services/inquiryReplyIngestion";
 import { canAccessWorkspace, canAdminWorkspace, requireActor } from "../lib/access";
 import { badRequest, forbidden, json, methodNotAllowed, notFound } from "../lib/http";
 import type { Env } from "../lib/types";
@@ -19,7 +24,7 @@ export async function handleCustomerEmails(
   _ctx: ExecutionContext,
   url: URL
 ) {
-  if (segments[0] === "inbound") return await receiveInbound(request, env);
+  if (segments[0] === "inbound") return await receiveInbound(request, env, _ctx);
   const auth = await requireActor(env, request);
   if (!auth.ok) return auth.response;
   const actor = auth.actor;
@@ -197,24 +202,28 @@ export async function handleCustomerEmails(
   return notFound("Route not found");
 }
 
-async function receiveInbound(request: Request, env: Env) {
+async function receiveInbound(request: Request, env: Env, ctx: ExecutionContext) {
   if (request.method !== "POST") return methodNotAllowed(["POST"]);
   if (request.headers.get("x-ftops-email-signature-version") === "2") {
     if (!(await verifyInboundEmailStreamRequest(request, env)))
       return forbidden("invalid_signature");
     if (!request.body) return badRequest("email_size_invalid");
     try {
-      const result = await receiveCustomerEmailStream(env, {
+      const inquiryReply = isInquiryReplyAddress(request.headers.get("x-ftops-envelope-to") || "");
+      const result = await (inquiryReply ? receiveInquiryReply : receiveCustomerEmailStream)(env, {
         raw: request.body,
         rawSize: Number(request.headers.get("x-ftops-raw-size")),
         forwardingEmail: request.headers.get("x-ftops-envelope-from") || "",
         envelopeTo: request.headers.get("x-ftops-envelope-to") || "",
       });
+      if (inquiryReply && !result.duplicate) ctx.waitUntil(processInquiryReply(env, result.id));
       return json(result, result.duplicate ? 200 : 202);
     } catch (error) {
       return inboundError(error);
     }
   }
+  if (isInquiryReplyAddress(request.headers.get("x-ftops-envelope-to") || ""))
+    return forbidden("invalid_signature");
   const raw = await request.arrayBuffer();
   if (!(await verifyInboundEmailRequest(request, raw, env))) return forbidden("invalid_signature");
   try {

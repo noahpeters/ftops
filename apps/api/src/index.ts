@@ -1,3 +1,4 @@
+import { retryInquiryReplies } from "./services/inquiryReplyIngestion";
 import { processH2Inquiries } from "./services/h2InquiryQueue";
 import { retryInquiryMail } from "./services/inquiryMail";
 import { applyCorsHeaders, corsPreflight, getCorsContext } from "./lib/cors";
@@ -80,11 +81,11 @@ export default {
 
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (controller.cron === "* * * * *") {
+      await Promise.all([retryInquiryReplies(env), retryInquiryMail(env)]);
       await processH2Inquiries(env, ctx);
       return;
     }
     await Promise.all([
-      retryInquiryMail(env),
       sendDailySummaries(env, new Date(controller.scheduledTime)),
       enqueueDueQuoSyncs(env),
       syncAllQuoConversations(env, new Date(controller.scheduledTime)),
