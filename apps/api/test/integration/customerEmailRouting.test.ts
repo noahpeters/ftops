@@ -11,7 +11,6 @@ it("routes real MIME through ingestion, protects attachments and records a staff
   const context = await createTestEnv({
     env: {
       RESEND_API_KEY: "test-only",
-      INQUIRY_SENDER_DOMAIN_IDS: JSON.stringify({ "example.com": "example" }),
       AI: {
         run: async () => ({
           response: { subject: "Project", summary: "Confirmed", confidence: 1 },

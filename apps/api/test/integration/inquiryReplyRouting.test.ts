@@ -36,7 +36,6 @@ it("ingests signed customer replies as notes and forwards the original MIME exac
     env: {
       EMAIL_INGESTION_SECRET: "test-secret",
       RESEND_API_KEY: "test",
-      INQUIRY_SENDER_DOMAIN_IDS: '{"example.test":"domain-test"}',
     },
   });
   if (!context) throw Error("Miniflare unavailable; inquiry MIME integration was not verified");
@@ -45,16 +44,7 @@ it("ingests signed customer replies as notes and forwards the original MIME exac
   const address = `reply+${token}@ops.fromtrees.studio`;
   const forwards: { body: string; headers: Record<string, string> }[] = [];
   vi.stubGlobal("fetch", async (url: string, options: RequestInit) => {
-    if (url.includes("/domains/"))
-      return Response.json({
-        name: "example.test",
-        status: "verified",
-        capabilities: { sending: "enabled" },
-        records: [
-          { record: "DKIM", status: "verified" },
-          { record: "SPF", status: "verified" },
-        ],
-      });
+    expect(url).toBe("https://api.resend.com/emails");
     forwards.push({
       body: String(options.body),
       headers: options.headers as Record<string, string>,

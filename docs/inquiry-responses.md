@@ -10,7 +10,7 @@ Click any data column header to sort the customer list, and click it again to re
 
 Open the customer link in the staff email. Under **Website inquiries**, expand **Submitted inquiry details** to review the original submission and the information included in the staff alert. Then edit the subject and message, select attachments, and click **Send response**. Every website submission adds a separate note under **Activity / Notes**, even when the same customer submits the form again. Each submission also stays under **Website inquiries** with its own recipient and reply record. A queued reply has been saved. A sent reply has an email-provider receipt. Expand the status to see the message and attachment names. If delivery needs review, check the provider history before sending another message.
 
-Deploy the database migration and FTOPS before enabling the H2 notification handoff. Staff notifications use the existing verified sender and Resend credential. Inquiry responses use the signed-in user's verified sending identity as described below. Each incoming handoff must confirm its notification was queued. An unmatched submission links to its review notice in the customer directory.
+Deploy the database migration and FTOPS before enabling the H2 notification handoff. Staff notifications use the existing verified sender and Resend credential. Inquiry responses use the signed-in user's sending identity as described below. Each incoming handoff must confirm its notification was queued. An unmatched submission links to its review notice in the customer directory.
 
 
 ## Inquiry delivery
@@ -21,7 +21,7 @@ FTOPS owns retry timing. Failed CRM deliveries and rate-limited customer acknowl
 
 ## Sender identity and customer replies
 
-Inquiry responses use the signed-in user's actual email address. The API checks the exact domain's live Resend identity before queueing and before each send. A generic sender is never substituted. Unverified, disabled, mismatched or unavailable provider verification fails closed. Configure `INQUIRY_SENDER_DOMAIN_IDS` as a JSON object of exact email domains to their existing Resend domain IDs (for example `{"example.com":"provider-domain-id"}`). The configured provider credential must be able to retrieve these identities; configuration alone does not authorize sending. Both SPF and DKIM sending records must be verified, with sending enabled.
+Inquiry responses use the signed-in user's actual email address. Resend enforces sending permissions when the message is delivered. A generic sender is never substituted.
 
 Apply migration `0045_inquiry_reply_routing.sql` before enabling this flow. Route the catch-all for the dedicated `ops.fromtrees.studio` inbound subdomain to the existing `ftops-email` Worker, retaining the explicit notes and Doodle routes. This is required for opaque `reply+<random-token>@ops.fromtrees.studio` addresses. Configure and test that routing before enabling inquiry responses; no route or provider configuration is changed by this source change.
 

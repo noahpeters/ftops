@@ -1,4 +1,3 @@
-import { requireAuthorizedInquirySender } from "./inquirySender";
 import type { Env } from "../lib/types";
 
 export const defaultTemplate = {
@@ -176,7 +175,6 @@ export async function deliver(env: Env, id: string, kind: string) {
         .first<{ recipient: string; address: string }>();
       if (!route || message.from !== route.recipient || message.reply_to !== route.address)
         throw Error("unsafe_legacy_reply");
-      await requireAuthorizedInquirySender(env, message.from);
     }
     const attachments = [];
     for (const file of files) {
@@ -200,7 +198,7 @@ export async function deliver(env: Env, id: string, kind: string) {
       body: JSON.stringify({ ...message, attachments }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!result.ok) throw new Error("provider_rejected");
+    if (!result.ok) throw new Error(`provider_${result.status}`);
     const receipt = (await result.json()) as { id?: string };
     if (!receipt.id) throw new Error("missing_receipt");
     await env.DB.prepare(
@@ -208,8 +206,12 @@ export async function deliver(env: Env, id: string, kind: string) {
     )
       .bind(receipt.id, id, kind)
       .run();
-  } catch {
-    console.error("inquiry_email_pending", { submissionId: id, kind });
+  } catch (error) {
+    const reason =
+      error instanceof Error && /^provider_[0-9]{3}$/.test(error.message)
+        ? error.message
+        : "delivery_failed";
+    console.error("inquiry_email_pending", { submissionId: id, kind, reason });
   }
 }
 
