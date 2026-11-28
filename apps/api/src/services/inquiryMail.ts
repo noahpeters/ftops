@@ -16,19 +16,25 @@ export type Submission = {
   customer_id: string | null;
   received_at: string;
 };
+export function readInquiryEnvelope(message: unknown): Record<string, unknown> | undefined {
+  if (typeof message !== "string") return;
+  try {
+    const envelope = JSON.parse(message);
+    if (envelope?.format === "h2-inquiry-v1") return envelope;
+  } catch {
+    // Other integrations send plain text.
+  }
+}
+
 export function describe(row: Submission) {
   const f = JSON.parse(row.fields_json);
-  let project = f.opportunity?.description || f.message || "";
-  let source = f.sourcePath || "default";
-  try {
-    const envelope = JSON.parse(f.message);
-    if (envelope.format === "h2-inquiry-v1") {
-      if (typeof envelope.message === "string") project = envelope.message;
-      if (typeof envelope.source_kind === "string") source = envelope.source_kind;
-    }
-  } catch {
-    /* Other integrations send plain text. */
-  }
+  const envelope = readInquiryEnvelope(f.message);
+  const project =
+    typeof envelope?.message === "string"
+      ? envelope.message
+      : f.opportunity?.description || f.message || "";
+  const source =
+    typeof envelope?.source_kind === "string" ? envelope.source_kind : f.sourcePath || "default";
   const name = f.name || [f.firstName, f.lastName].filter(Boolean).join(" ");
   const fields: Record<string, string> = {
     name,
