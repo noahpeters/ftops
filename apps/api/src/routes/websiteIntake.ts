@@ -1,5 +1,5 @@
 import { websiteAcquisitionIntegration } from "../lib/websiteAcquisitionIntegration";
-import { deliver } from "../services/inquiryMail";
+import { deliver, readInquiryEnvelope } from "../services/inquiryMail";
 import { classifyCustomer } from "../services/customerQualification";
 import { canAccessWorkspace, requireActor } from "../lib/access";
 import type { Env } from "../lib/types";
@@ -321,7 +321,7 @@ async function acceptWebsiteSubmission(
       FROM website_submissions s WHERE s.id=?`,
         env.DAILY_SUMMARY_FROM_EMAIL,
         settings.mailbox,
-        "New inquiry from " + name + ".",
+        inquiryNotificationText(name, validated),
         base,
         base,
         encodeURIComponent(workspaceId),
@@ -354,6 +354,58 @@ async function acceptWebsiteSubmission(
     );
   }
   return await response(stored, false);
+}
+
+function inquiryNotificationText(
+  name: string,
+  { fields, consent, opportunity }: NonNullable<ReturnType<typeof validatePayload>>
+) {
+  const envelope = readInquiryEnvelope(fields.message);
+  const formatLabel = (key: string) => {
+    const label = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+    return label.charAt(0).toUpperCase() + label.slice(1).toLowerCase();
+  };
+  const lines: [string, unknown][] = [
+    ["Name", fields.name],
+    ["First name", fields.firstName],
+    ["Last name", fields.lastName],
+    ["Company", fields.companyName],
+    ["Email", fields.email],
+    ["Phone", fields.phone],
+    ["Project type", fields.projectType],
+    ["Project location", fields.location],
+    ["Timeline", fields.timeline],
+    ["Budget", fields.budget],
+    ["Source", fields.sourcePath],
+    ["Source kind", envelope?.source_kind],
+    ["Configurator source", envelope?.configurator_source],
+    ["Submission ID", fields.externalEventId],
+    ["Submitted at", envelope?.submitted_at],
+    ["Marketing email consent", formatLabel(consent.state)],
+    ["Marketing consent version", consent.disclosureVersion],
+    ["Marketing consent captured at", envelope?.submitted_at ? undefined : consent.capturedAt],
+    ["Opportunity type", opportunity?.type],
+    ["Opportunity budget (cents)", opportunity?.budgetCents],
+    ["Opportunity description", opportunity?.description],
+  ];
+  for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"]) {
+    lines.push([key, envelope?.[key]]);
+  }
+  const message = envelope ? envelope.message : fields.message;
+  if (typeof message === "string" && message) lines.push(["Message", message]);
+  const details = envelope?.details;
+  if (details && typeof details === "object" && !Array.isArray(details)) {
+    for (const [key, value] of Object.entries(details)) {
+      if (key !== "acquisition") lines.push([formatLabel(key), value]);
+    }
+  }
+  const body = lines
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .map(([label, value]) => {
+      const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+      return label + (label === "Message" || /[\r\n]/.test(text) ? ":\n" : ": ") + text;
+    });
+  return ["New inquiry from " + name + ".", "", ...body].join("\n");
 }
 
 function validatePayload(value: unknown): {

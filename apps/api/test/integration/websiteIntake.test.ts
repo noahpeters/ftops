@@ -187,10 +187,30 @@ describe("website intake", () => {
           },
           body: JSON.stringify({
             ...payload,
+            lastName: "Customer",
+            companyName: "Example Design",
+            projectType: "Dining table",
+            location: "Costa Mesa",
+            timeline: "Before spring",
+            sourcePath: "/contact",
+            marketingConsent: {
+              state: "granted",
+              disclosureVersion: "website-inquiry-v1",
+              capturedAt: "2026-01-01T00:00:00Z",
+            },
             message: JSON.stringify({
               format: "h2-inquiry-v1",
               source_kind: "furniture",
+              configurator_source: "table",
+              submitted_at: "2026-01-01T00:00:00Z",
+              utm_campaign: "winter",
               message: "Walnut table for six",
+              details: {
+                studySummary: "72 in × 36 in\nNatural finish",
+                revision: 0,
+                expandable: false,
+                acquisition: { sessionId: "tracking-session-id" },
+              },
             }),
           }),
         }),
@@ -243,6 +263,35 @@ describe("website intake", () => {
       expect(emails()[0].text).toContain(
         "/customers/" + customer + "?inquiry=" + receipt.submissionId
       );
+      expect(emails()[0]).toMatchObject({
+        to: "shop@example.test",
+        subject: "New customer inquiry",
+      });
+      for (const line of [
+        "First name: Original",
+        "Last name: Customer",
+        "Company: Example Design",
+        "Email: person@example.com",
+        "Phone: 555-1234",
+        "Project type: Dining table",
+        "Project location: Costa Mesa",
+        "Timeline: Before spring",
+        "Budget: around ten thousand",
+        "Message:\nWalnut table for six",
+        "Study summary:\n72 in × 36 in\nNatural finish",
+        "Revision: 0",
+        "Expandable: false",
+        "Source: /contact",
+        "Source kind: furniture",
+        "Configurator source: table",
+        "utm_campaign: winter",
+        "Submitted at: 2026-01-01T00:00:00Z",
+        "Marketing email consent: Granted",
+        "Marketing consent version: website-inquiry-v1",
+      ]) {
+        expect(emails()[0].text).toContain(line);
+      }
+      expect(emails()[0].text).not.toMatch(/h2-inquiry-v1|tracking-session-id/);
       const [draft] = (await (await api("customer/" + customer, undefined, "staff")).json()) as {
         text: string;
         files: { id: string }[];
@@ -836,6 +885,62 @@ describe("website intake", () => {
         await db.prepare(`SELECT count(*) AS n FROM contact_marketing_events`).first()
       ).toEqual({ n: 0 });
     } finally {
+      await mf.dispose();
+    }
+  });
+
+  it("includes plain text and structured opportunity details in an unmatched inquiry notification", async () => {
+    const { env, db, mf } = await setup();
+    env.APP_BASE_URL = "https://ops.example.test";
+    env.DAILY_SUMMARY_FROM_EMAIL = "sender@example.test";
+    env.RESEND_API_KEY = "test";
+    const jobs: Promise<unknown>[] = [];
+    const ctx = {
+      waitUntil: (job: Promise<unknown>) => jobs.push(job),
+    } as unknown as ExecutionContext;
+    const mail = vi.fn(async (_url: string, _init: RequestInit) =>
+      Response.json({ id: "test-receipt" })
+    );
+    vi.stubGlobal("fetch", mail);
+    try {
+      await request(env, "/website-intake/site-a", payload);
+      await db.prepare("UPDATE contacts SET status='archived'").run();
+      await db.prepare("INSERT INTO inquiry_settings VALUES('default','shop@example.test')").run();
+      const result = await route(
+        new Request("https://ops.example.test/website-intake/site-a", {
+          method: "POST",
+          headers: {
+            "content-type": "application/json",
+            authorization: "Bearer " + token,
+            "X-Inquiry-Notification": "ftops",
+          },
+          body: JSON.stringify({
+            ...payload,
+            externalEventId: "unmatched-inquiry",
+            message: "A custom table\nSeating for ten",
+            opportunity: { description: "Dining table", type: "furniture", budgetCents: 500000 },
+          }),
+        }),
+        env,
+        ctx
+      );
+      expect(result.status).toBe(201);
+      const receipt = (await result.json()) as { submissionId: string; status: string };
+      expect(receipt.status).toBe("needs_review");
+      await Promise.all(jobs);
+      expect(mail).toHaveBeenCalledOnce();
+      const notification = JSON.parse(mail.mock.calls[0][1].body as string);
+      expect(notification.text).toContain("Message:\nA custom table\nSeating for ten");
+      expect(notification.text).toContain(
+        "Opportunity type: furniture\nOpportunity budget (cents): 500000\nOpportunity description: Dining table"
+      );
+      expect(notification.text).toContain(
+        "Review unmatched inquiry: https://ops.example.test/customers?inquiry=" +
+          receipt.submissionId +
+          "&workspace=default"
+      );
+    } finally {
+      vi.unstubAllGlobals();
       await mf.dispose();
     }
   });
