@@ -19,6 +19,7 @@ export type CustomerSummary = {
   follow_up_urgency: "overdue" | "due_today" | "upcoming" | "none";
   follow_up_reason: string | null;
   last_note_at: string | null;
+  needs_first_response: 0 | 1;
 };
 export type CustomerPage = {
   items: CustomerSummary[];
@@ -169,7 +170,14 @@ export function listCustomers(
 }
 export function listCustomerPage(
   workspaceId: string,
-  filters: { search?: string; status?: string[]; sort?: string; limit: number; offset: number }
+  filters: {
+    search?: string;
+    status?: string[];
+    needsFirstResponse?: string;
+    sort?: string;
+    limit: number;
+    offset: number;
+  }
 ) {
   return fetchJson<CustomerPage>(
     buildUrl("/customers", {
@@ -177,6 +185,7 @@ export function listCustomerPage(
       search: filters.search,
       status: filters.status?.join(","),
       sort: filters.sort,
+      needsFirstResponse: filters.needsFirstResponse,
       limit: filters.limit,
       offset: filters.offset,
     })

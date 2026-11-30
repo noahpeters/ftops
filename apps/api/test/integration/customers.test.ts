@@ -103,6 +103,81 @@ describe("customers API", () => {
     await mf.dispose();
   });
 
+  it("filters by first response across linked inquiries before paginating", async () => {
+    const context = await createTestEnv();
+    if (!context) return;
+    const { env, db, mf } = context;
+    try {
+      const customers = [
+        ["manual", "Acme A"],
+        ["replied", "Acme B"],
+        ["waiting", "Acme C"],
+        ["review", "Acme D"],
+      ];
+      await db.batch(
+        customers.map(([id, name]) =>
+          db
+            .prepare(
+              "INSERT INTO customers (id,workspace_id,display_name,status,created_at,updated_at) VALUES (?,'default',?,'lead',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
+            )
+            .bind(id, name)
+        )
+      );
+      const submissions = [
+        ["s1", "replied", "default"],
+        ["s2", "waiting", "default"],
+        ["s3", "waiting", "default"],
+        ["s4", "review", "default"],
+        ["s5", "manual", "other"],
+        ["s6", null, "default"],
+      ];
+      await db.batch(
+        submissions.map(([id, customer, workspace]) =>
+          db
+            .prepare(
+              "INSERT INTO website_submissions (id,workspace_id,integration_id,external_event_id,email,fields_json,raw_payload,received_at,customer_id,reconciliation_status) VALUES (?,?,'test-website',?,'test@example.com','{}','{}',CURRENT_TIMESTAMP,?,?)"
+            )
+            .bind(id, workspace, id, customer, customer ? "linked" : "needs_review")
+        )
+      );
+      await db.batch([
+        db.prepare(
+          "INSERT INTO contacts (id,workspace_id,customer_id,display_name,status,created_at,updated_at) VALUES ('contact','default','waiting','Acme contact','active',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)"
+        ),
+        db.prepare(
+          "INSERT INTO inquiry_mail (submission_id,kind,payload,state) VALUES ('s1','reply','{}','sent'),('s2','reply','{}','sent'),('s3','notification','{}','sent'),('s3','reply','{}','pending'),('s4','reply','{}','needs_review')"
+        ),
+      ]);
+      const filtered = "/customers?workspaceId=default&status=lead&search=Acme&needsFirstResponse=";
+      const firstPage = await request(env, filtered + "1&limit=1");
+      expect(await firstPage.json()).toMatchObject({
+        items: [{ id: "waiting", needs_first_response: 1 }],
+        total: 2,
+        totalContacts: 1,
+        hasMore: true,
+      });
+      const secondPage = await request(env, filtered + "1&limit=1&offset=1");
+      expect(await secondPage.json()).toMatchObject({
+        items: [{ id: "review", needs_first_response: 1 }],
+        hasMore: false,
+      });
+      const noResponseNeeded = await request(env, filtered + "0");
+      expect(await noResponseNeeded.json()).toEqual([
+        expect.objectContaining({ id: "manual", needs_first_response: 0 }),
+        expect.objectContaining({ id: "replied", needs_first_response: 0 }),
+      ]);
+      await db
+        .prepare("UPDATE inquiry_mail SET state='sent' WHERE submission_id='s3' AND kind='reply'")
+        .run();
+      const refreshed = await request(env, filtered + "1");
+      expect(await refreshed.json()).toEqual([
+        expect.objectContaining({ id: "review", needs_first_response: 1 }),
+      ]);
+    } finally {
+      await mf.dispose();
+    }
+  });
+
   it("enforces authorization and workspace isolation", async () => {
     const context = await createTestEnv();
     if (!context) return;

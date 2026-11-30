@@ -44,6 +44,21 @@ export function customerStatuses(query: TableQuery): string[] {
   return filter?.operator === "in" ? filter.value : [];
 }
 
+const firstResponseFilter = {
+  id: "needsFirstResponse",
+  label: "Needs first response",
+  operators: ["eq"],
+  options: [
+    { value: "1", label: "Yes" },
+    { value: "0", label: "No" },
+  ],
+} satisfies TableFilter;
+
+export function customerFirstResponseFilter(query: TableQuery): string | undefined {
+  const filter = query.filters.needsFirstResponse;
+  return filter?.operator === "eq" ? filter.value : undefined;
+}
+
 const statusLabels = new Map(
   customerStatusFilter.options.map(({ value, label }) => [value, label])
 );
@@ -71,6 +86,12 @@ const columns: TableColumn<CustomerSummary>[] = [
       label: statusLabels.get(row.status) ?? row.status,
       tone: row.status === "active" ? "success" : row.status === "lead" ? "warning" : "neutral",
     }),
+  },
+  {
+    id: "needsFirstResponse",
+    label: firstResponseFilter.label,
+    kind: "text",
+    value: (row) => (row.needs_first_response ? "Yes" : "No"),
   },
   {
     id: "follow_up",
@@ -162,7 +183,7 @@ export function CustomerDirectory({
         loading={loading}
         error={error}
         onRetry={onRetry}
-        filters={[customerStatusFilter]}
+        filters={[customerStatusFilter, firstResponseFilter]}
         getRowId={(row) => row.id}
         getRowLabel={(row) => row.display_name}
         onOpenRow={onOpen}

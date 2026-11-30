@@ -1,6 +1,7 @@
 "use client";
 import {
   CustomerDirectory,
+  customerFirstResponseFilter,
   customerSorts,
   customerStatuses,
   type CustomerSort,
@@ -214,6 +215,9 @@ export function CustomersPanel({
         : 1;
     const filters: TableQuery["filters"] = {};
     if (initialStatusKey) filters.status = { operator: "in", value: initialStatusKey.split(",") };
+    const firstResponse = params.get("needsFirstResponse");
+    if (firstResponse === "1" || firstResponse === "0")
+      filters.needsFirstResponse = { operator: "eq", value: firstResponse };
     return {
       search: (params.get("q") ?? "").slice(0, 200),
       filters,
@@ -270,6 +274,7 @@ export function CustomersPanel({
     const updated = new URLSearchParams(params);
     for (const [key, value] of [
       ["q", next.search],
+      ["needsFirstResponse", customerFirstResponseFilter(next) ?? ""],
       ["sort", nextSort === defaultCustomerSort ? "" : nextSort],
       ["page", next.page === 1 ? "" : String(next.page)],
       ["pageSize", next.pageSize === CUSTOMER_PAGE_SIZE ? "" : String(next.pageSize)],
@@ -300,6 +305,7 @@ export function CustomersPanel({
       const result = await listCustomerPage(workspaceId, {
         search: query.search,
         status: customerStatuses(query),
+        needsFirstResponse: customerFirstResponseFilter(query),
         sort,
         limit: query.pageSize,
         offset: (query.page - 1) * query.pageSize,
@@ -318,7 +324,7 @@ export function CustomersPanel({
     return () => {
       listRequestRef.current += 1;
     };
-  }, [refresh]);
+  }, [refresh, customerId]);
   useEffect(() => {
     if (!workspaceId) return setUsers([]);
     void listUsers(workspaceId).then((result) => {
