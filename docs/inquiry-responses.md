@@ -2,7 +2,7 @@
 
 A workspace administrator opens **Templates → Inquiry email settings**, enters the shared team inbox, and saves it. This address receives staff alerts and replies from customers. Select an entry point such as Cabinetry or Cabinet pricing, enter its subject and message, and choose its standard attachments. Upload a file once to reuse it across templates. The default template covers entry points without a saved override.
 
-Use `{{first_name}}`, `{{last_name}}`, `{{name}}`, `{{project_type}}`, or `{{project_description}}` in either field. Review names in the draft, especially when the storefront collected one full-name field. Attachments can total up to 5 MB per template.
+Use `{{first_name}}`, `{{last_name}}`, `{{name}}`, `{{project_type}}`, or `{{project_description}}` in either field. Review names in the draft, especially when the storefront collected one full-name field. Attachments can total up to 15 MB per template. Each response can also include up to 15 MB of attachments, including files from the template and files added to the draft.
 
 In **Customers**, open the **Needs first response** filter, choose **Yes**, and apply the filter. A customer appears while any linked website inquiry is awaiting a sent reply in FTOPS. Queued replies and replies that need delivery review still appear. Staff alerts, automatic acknowledgements, and replies sent outside FTOPS do not clear the field.
 

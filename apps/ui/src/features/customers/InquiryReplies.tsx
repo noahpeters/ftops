@@ -26,7 +26,8 @@ type Inquiry = Reply & {
   project: string;
   received: string;
 };
-const attachmentLimit = 5 * 1024 * 1024;
+const attachmentSizeLimitMB = 15;
+const attachmentLimit = attachmentSizeLimitMB * 1024 * 1024;
 const attachmentCountLimit = 12;
 const sources = [
   "default",
@@ -162,7 +163,7 @@ export function InquirySettings({ workspace }: { workspace: string }) {
             {key.replace(/_/g, " ")}
           </button>
         ))}
-        <p>Standard attachments (5 MB combined)</p>
+        <p>Standard attachments ({attachmentSizeLimitMB} MB combined)</p>
         {settings?.files.map((f) => (
           <label key={f.id}>
             <input
@@ -184,7 +185,8 @@ export function InquirySettings({ workspace }: { workspace: string }) {
               e.target.value = "";
               if (f)
                 void save(async () => {
-                  if (f.size > 5242880) throw new Error("Attachment exceeds 5 MB");
+                  if (f.size > attachmentLimit)
+                    throw new Error(`Attachment exceeds ${attachmentSizeLimitMB} MB`);
                   const ref = await call<FileRef>(
                     endpoint(workspace, "files") + "?filename=" + encodeURIComponent(f.name),
                     { method: "POST", body: f }
@@ -302,7 +304,7 @@ function InquiryDraft({
     attachments.reduce((total, file) => total + file.size, 0);
   const attachmentError =
     totalBytes > attachmentLimit
-      ? "Attachments together must fit within 5 MB."
+      ? `Attachments together must fit within ${attachmentSizeLimitMB} MB.`
       : selectedTemplates.length + attachments.length > attachmentCountLimit
         ? "A response can have up to 12 attachments."
         : "";
@@ -369,7 +371,7 @@ function InquiryDraft({
             </label>
           ))}
           <label>
-            Add attachments to this response (5 MB combined)
+            Add attachments to this response ({attachmentSizeLimitMB} MB combined)
             <input
               type="file"
               multiple
