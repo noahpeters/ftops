@@ -148,6 +148,21 @@ describe("customers API", () => {
           "INSERT INTO inquiry_mail (submission_id,kind,payload,state) VALUES ('s1','reply','{}','sent'),('s2','reply','{}','sent'),('s3','notification','{}','sent'),('s3','reply','{}','pending'),('s4','reply','{}','needs_review')"
         ),
       ]);
+      await db
+        .prepare(
+          `INSERT INTO customer_activities
+           (id,workspace_id,customer_id,activity_type,subject,source,external_entity_id,occurred_at,created_at)
+         VALUES ('inquiry-note','default','waiting','note','Website inquiry','website','s3',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP),
+                ('legacy-inquiry','default','waiting','website_submission','Website inquiry','website','s2',CURRENT_TIMESTAMP,CURRENT_TIMESTAMP)`
+        )
+        .run();
+      expect(await (await request(env, "/customers/waiting")).json()).toMatchObject({
+        customer: { needs_first_response: 1 },
+        activities: expect.arrayContaining([
+          expect.objectContaining({ id: "inquiry-note", activity_type: "note" }),
+          expect.objectContaining({ id: "legacy-inquiry", activity_type: "note" }),
+        ]),
+      });
       const filtered = "/customers?workspaceId=default&status=lead&search=Acme&needsFirstResponse=";
       const firstPage = await request(env, filtered + "1&limit=1");
       expect(await firstPage.json()).toMatchObject({
@@ -166,6 +181,11 @@ describe("customers API", () => {
         expect.objectContaining({ id: "manual", needs_first_response: 0 }),
         expect.objectContaining({ id: "replied", needs_first_response: 0 }),
       ]);
+      await db.prepare("UPDATE customers SET notes='Replied by phone' WHERE id='waiting'").run();
+      expect(await (await request(env, filtered + "1")).json()).toEqual([
+        expect.objectContaining({ id: "review" }),
+      ]);
+      await db.prepare("UPDATE customers SET notes=NULL WHERE id='waiting'").run();
       await db
         .prepare("UPDATE inquiry_mail SET state='sent' WHERE submission_id='s3' AND kind='reply'")
         .run();
@@ -173,6 +193,64 @@ describe("customers API", () => {
       expect(await refreshed.json()).toEqual([
         expect.objectContaining({ id: "review", needs_first_response: 1 }),
       ]);
+      await db
+        .prepare(
+          `INSERT INTO customer_activities
+             (id,workspace_id,customer_id,activity_type,subject,source,occurred_at,created_at)
+           VALUES ('prior-note','default','review','note','Responded to inquiry','manual',
+             '2026-11-05T21:00:00Z','2026-11-05T21:00:00Z')`
+        )
+        .run();
+      expect(await (await request(env, filtered + "1")).json()).toEqual([]);
+      expect(await (await request(env, "/customers/review")).json()).toMatchObject({
+        customer: { needs_first_response: 0 },
+      });
+    } finally {
+      await mf.dispose();
+    }
+  });
+
+  it("sorts all customer columns before pagination and falls back to creation date", async () => {
+    const context = await createTestEnv();
+    if (!context) return;
+    const { env, db, mf } = context;
+    try {
+      await db.batch([
+        db.prepare(`INSERT INTO customers (id,workspace_id,display_name,status,created_at,updated_at)
+          VALUES ('manual','default','A manual','active','2026-11-10T00:00:00Z','2026-11-10T00:00:00Z'),
+                 ('website','default','Z website','lead','2026-11-11T00:00:00Z','2026-11-11T00:00:00Z')`),
+        db.prepare(`INSERT INTO website_submissions (id,workspace_id,integration_id,external_event_id,email,fields_json,raw_payload,received_at,customer_id,reconciliation_status)
+          VALUES ('first','default','site','event-1','test@example.com','{}','{}','2026-11-05T00:00:00Z','website','linked'),
+                 ('second','default','site','event-2','test@example.com','{}','{}','2026-11-12T00:00:00Z','website','linked')`),
+      ]);
+      const base = "/customers?workspaceId=default&limit=1&sort=";
+      for (const column of [
+        "name",
+        "primary_contact",
+        "status",
+        "first_response",
+        "inquiry_or_created",
+        "last_note",
+        "next_follow_up",
+        "quickbooks",
+        "qualification",
+        "work",
+      ]) {
+        for (const direction of ["asc", "desc"]) {
+          expect((await request(env, base + column + "_" + direction)).status).toBe(200);
+        }
+      }
+      expect(await (await request(env, base + "inquiry_or_created_asc")).json()).toMatchObject({
+        total: 2,
+        items: [{ id: "website", inquiry_or_created_at: "2026-11-05T00:00:00Z" }],
+      });
+      expect(await (await request(env, base + "inquiry_or_created_desc")).json()).toMatchObject({
+        items: [{ id: "manual", inquiry_or_created_at: "2026-11-10T00:00:00Z" }],
+      });
+      expect(await (await request(env, base + "first_response_desc")).json()).toMatchObject({
+        items: [{ id: "website", needs_first_response: 1 }],
+      });
+      expect((await request(env, base + "name_unknown")).status).toBe(400);
     } finally {
       await mf.dispose();
     }

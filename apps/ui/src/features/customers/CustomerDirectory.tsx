@@ -19,14 +19,6 @@ const date = new Intl.DateTimeFormat("en-US", {
   timeZoneName: "short",
 });
 
-export const customerSorts = {
-  next_follow_up_asc: "Next follow-up (soonest)",
-  name_asc: "Name (A–Z)",
-  last_note_desc: "Last note (newest)",
-};
-
-export type CustomerSort = keyof typeof customerSorts;
-
 export const customerStatusFilter = {
   id: "status",
   label: "Status",
@@ -63,9 +55,9 @@ const statusLabels = new Map(
   customerStatusFilter.options.map(({ value, label }) => [value, label])
 );
 
-const columns: TableColumn<CustomerSummary>[] = [
+const columns = [
   {
-    id: "customer",
+    id: "name",
     label: "Customer",
     kind: "text",
     value: (row) => row.display_name,
@@ -88,13 +80,25 @@ const columns: TableColumn<CustomerSummary>[] = [
     }),
   },
   {
-    id: "needsFirstResponse",
+    id: "first_response",
     label: firstResponseFilter.label,
     kind: "text",
     value: (row) => (row.needs_first_response ? "Yes" : "No"),
   },
   {
-    id: "follow_up",
+    id: "inquiry_or_created",
+    label: "Inquiry / created",
+    kind: "date",
+    value: (row) => row.inquiry_or_created_at,
+  },
+  {
+    id: "last_note",
+    label: "Last note",
+    kind: "date",
+    value: (row) => row.last_note_at,
+  },
+  {
+    id: "next_follow_up",
     label: "Next follow-up",
     kind: "text",
     value: (row) => (row.next_follow_up_at ? date.format(new Date(row.next_follow_up_at)) : null),
@@ -153,7 +157,30 @@ const columns: TableColumn<CustomerSummary>[] = [
     metadata: (row) =>
       `${money.format(row.open_invoice_balance || 0)} due · ${money.format((row.non_lost_opportunity_total_cents || 0) / 100)} opportunities`,
   },
-];
+] satisfies TableColumn<CustomerSummary>[];
+
+const sortableColumns: TableColumn<CustomerSummary>[] = columns.map((column) => ({
+  ...column,
+  sortable: true,
+}));
+
+const defaultSort = { key: "next_follow_up", direction: "ascending" } as const;
+
+export function customerTableSort(value: string | null): NonNullable<TableQuery["sort"]> {
+  const separator = value?.lastIndexOf("_") ?? -1;
+  const key = value?.slice(0, separator);
+  const direction = value?.slice(separator + 1);
+  return key &&
+    columns.some((column) => column.id === key) &&
+    (direction === "asc" || direction === "desc")
+    ? { key, direction: direction === "asc" ? "ascending" : "descending" }
+    : defaultSort;
+}
+
+export function customerSortParam(sort: TableQuery["sort"]) {
+  const { key, direction } = sort ?? defaultSort;
+  return `${key}_${direction === "ascending" ? "asc" : "desc"}`;
+}
 
 export function CustomerDirectory({
   query,
@@ -176,7 +203,8 @@ export function CustomerDirectory({
     <>
       <DataTable
         label="customers"
-        columns={columns}
+        columns={sortableColumns}
+        timeZone="America/Los_Angeles"
         query={query}
         onQueryChange={onChange}
         page={page}

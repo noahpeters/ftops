@@ -19,6 +19,7 @@ export type CustomerSummary = {
   follow_up_urgency: "overdue" | "due_today" | "upcoming" | "none";
   follow_up_reason: string | null;
   last_note_at: string | null;
+  inquiry_or_created_at: string;
   needs_first_response: 0 | 1;
 };
 export type CustomerPage = {
@@ -149,6 +150,7 @@ export type Contact = {
 export type CustomerActivity = {
   id: string;
   activity_type: string;
+  source?: string;
   subject: string;
   body: string | null;
   occurred_at: string;

@@ -2,9 +2,9 @@
 import {
   CustomerDirectory,
   customerFirstResponseFilter,
-  customerSorts,
+  customerSortParam,
+  customerTableSort,
   customerStatuses,
-  type CustomerSort,
 } from "./CustomerDirectory";
 import { InquiryReplies } from "./InquiryReplies";
 import { CustomerQualification } from "./CustomerQualification";
@@ -64,7 +64,6 @@ import {
 } from "./api";
 
 const CUSTOMER_PAGE_SIZE = 25;
-const defaultCustomerSort = "next_follow_up_asc";
 
 type NoteUpload = {
   id: string;
@@ -200,10 +199,6 @@ export function CustomersPanel({
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const initialStatusKey = initialStatuses.join(",");
-  const requestedSort = params.get("sort") ?? defaultCustomerSort;
-  const sort = Object.prototype.hasOwnProperty.call(customerSorts, requestedSort)
-    ? (requestedSort as CustomerSort)
-    : defaultCustomerSort;
   const query = useMemo<TableQuery>(() => {
     const requestedPageSize = Number(params.get("pageSize"));
     const pageSize =
@@ -221,13 +216,13 @@ export function CustomersPanel({
     return {
       search: (params.get("q") ?? "").slice(0, 200),
       filters,
-      sort: null,
+      sort: customerTableSort(params.get("sort")),
       page,
       pageSize,
     };
   }, [params, initialStatusKey]);
   const [loaded, setLoaded] = useState<
-    (CustomerPage & { query: TableQuery; sort: CustomerSort; workspaceId: string }) | null
+    (CustomerPage & { query: TableQuery; workspaceId: string }) | null
   >(null);
   const [listLoading, setListLoading] = useState(false);
   const [listError, setListError] = useState<string>();
@@ -268,14 +263,15 @@ export function CustomersPanel({
   const setRows = useCallback((update: (rows: CustomerSummary[]) => CustomerSummary[]) => {
     setLoaded((page) => (page ? { ...page, items: update(page.items) } : page));
   }, []);
-  function changeQuery(next: TableQuery, nextSort: CustomerSort = sort) {
+  function changeQuery(next: TableQuery) {
+    const nextSort = customerSortParam(next.sort);
     const nextStatuses = customerStatuses(next);
     if (nextStatuses.join(",") !== initialStatusKey) onStatusesChange(nextStatuses);
     const updated = new URLSearchParams(params);
     for (const [key, value] of [
       ["q", next.search],
       ["needsFirstResponse", customerFirstResponseFilter(next) ?? ""],
-      ["sort", nextSort === defaultCustomerSort ? "" : nextSort],
+      ["sort", nextSort === customerSortParam(null) ? "" : nextSort],
       ["page", next.page === 1 ? "" : String(next.page)],
       ["pageSize", next.pageSize === CUSTOMER_PAGE_SIZE ? "" : String(next.pageSize)],
     ]) {
@@ -306,19 +302,19 @@ export function CustomersPanel({
         search: query.search,
         status: customerStatuses(query),
         needsFirstResponse: customerFirstResponseFilter(query),
-        sort,
+        sort: customerSortParam(query.sort),
         limit: query.pageSize,
         offset: (query.page - 1) * query.pageSize,
       });
       if (requestId !== listRequestRef.current) return;
       if (!result.ok || !result.data) throw new Error("Customers could not be loaded.");
-      setLoaded({ ...result.data, query, sort, workspaceId });
+      setLoaded({ ...result.data, query, workspaceId });
     } catch {
       if (requestId === listRequestRef.current) setListError("Customers could not be loaded.");
     } finally {
       if (requestId === listRequestRef.current) setListLoading(false);
     }
-  }, [workspaceId, query, sort]);
+  }, [workspaceId, query]);
   useEffect(() => {
     void refresh();
     return () => {
@@ -550,7 +546,7 @@ export function CustomersPanel({
         setNoteUploads((current) => [...current, ...uploads]);
         for (const upload of uploads) await uploadAttachment(upload);
       }
-      await refreshAfterNote(customerId);
+      await Promise.all([refreshAfterNote(customerId), refresh()]);
       if (selectedCustomer.current === customerId) setCreatingNote(false);
     } finally {
       noteSaveInFlight.current = false;
@@ -741,7 +737,11 @@ export function CustomersPanel({
         </span>
         {activity.body && (
           <div className={stylex(styles.markdown)}>
-            <Markdown>{activity.body}</Markdown>
+            {activity.source === "website" ? (
+              <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{activity.body}</p>
+            ) : (
+              <Markdown>{activity.body}</Markdown>
+            )}
           </div>
         )}
         {attachments.length > 0 && (
@@ -899,19 +899,6 @@ export function CustomersPanel({
       <div className={stylex(styles.titleRow)}>
         <h2>Customers</h2>
         <div className={stylex(styles.directoryActions)}>
-          <Select
-            aria-label="Sort customers"
-            value={sort}
-            onChange={(event) =>
-              changeQuery({ ...query, page: 1 }, event.target.value as CustomerSort)
-            }
-          >
-            {Object.entries(customerSorts).map(([key, label]) => (
-              <option key={key} value={key}>
-                {label}
-              </option>
-            ))}
-          </Select>
           <Button
             icon="add"
             variant="primary"
@@ -976,7 +963,7 @@ export function CustomersPanel({
       <div>
         <CustomerDirectory
           query={query}
-          page={loaded?.workspaceId === workspaceId && loaded?.sort === sort ? loaded : null}
+          page={loaded?.workspaceId === workspaceId ? loaded : null}
           loading={listLoading}
           error={listError || (!workspaceId ? "Choose a workspace to view customers." : undefined)}
           onChange={changeQuery}

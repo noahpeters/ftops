@@ -24,6 +24,7 @@ type Inquiry = Reply & {
   email: string;
   source: string;
   project: string;
+  details?: { label: string; text: string }[];
   received: string;
 };
 const attachmentSizeLimitMB = 15;
@@ -252,11 +253,12 @@ export function InquiryReplies({ workspace, customer }: { workspace: string; cus
       {!!rows.length && (
         <section data-inquiry-form>
           <h3>Website inquiries</h3>
-          {rows.map((row) => (
+          {rows.map((row, index) => (
             <InquiryDraft
               key={row.id}
               row={row}
               focus={row.id === target}
+              showDetails={target ? row.id === target : index === 0}
               send={async (subject, text, files, cc, attachments) => {
                 const body = new FormData();
                 body.set("reply", JSON.stringify({ subject, text, files, cc }));
@@ -278,10 +280,12 @@ export function InquiryReplies({ workspace, customer }: { workspace: string; cus
 function InquiryDraft({
   row,
   focus,
+  showDetails,
   send,
 }: {
   row: Inquiry;
   focus: boolean;
+  showDetails: boolean;
   send: (
     subject: string,
     text: string,
@@ -311,8 +315,28 @@ function InquiryDraft({
   return (
     <article>
       <strong>{labels[row.source] || row.source}</strong> ·{" "}
-      {new Date(row.received).toLocaleDateString()}
-      <p style={{ whiteSpace: "pre-wrap" }}>{row.project}</p>
+      {new Date(row.received).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}
+      {row.details?.length ? (
+        <details open={showDetails || undefined}>
+          <summary>Submitted inquiry details</summary>
+          <dl>
+            {row.details.map(({ label, text }, index) => (
+              <div key={index}>
+                <dt>
+                  <strong>{label}</strong>
+                </dt>
+                <dd
+                  style={{ marginInlineStart: 0, whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}
+                >
+                  {text}
+                </dd>
+              </div>
+            ))}
+          </dl>
+        </details>
+      ) : row.project ? (
+        <p style={{ whiteSpace: "pre-wrap" }}>{row.project}</p>
+      ) : null}
       {row.state ? (
         <details>
           <summary>
