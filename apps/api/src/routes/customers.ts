@@ -18,20 +18,49 @@ import {
 } from "../services/quickbooks";
 import { sanitizeExternalError } from "../lib/security";
 import { signedUrl } from "./customerFiles";
+import { inquiryDetailsText } from "../services/inquiryMail";
 import { enqueueCustomerQuoSync, enqueueQuoContactSync } from "../services/quo";
 import {
   addComputedFollowUp,
   enqueueCustomerNoteFollowUpAnalysis,
 } from "../services/customerFollowUp";
 
-const NEEDS_FIRST_RESPONSE = `EXISTS (
+const NEEDS_FIRST_RESPONSE = `(NULLIF(TRIM(c.notes), '') IS NULL AND NOT EXISTS (
+  SELECT 1 FROM customer_activities a
+  WHERE a.workspace_id=c.workspace_id AND a.customer_id=c.id AND a.activity_type='note'
+    AND NOT (a.source='website' AND a.external_entity_id IS NOT NULL)
+) AND EXISTS (
   SELECT 1 FROM website_submissions s
   WHERE s.workspace_id=c.workspace_id AND s.customer_id=c.id
     AND NOT EXISTS (
       SELECT 1 FROM inquiry_mail m
       WHERE m.submission_id=s.id AND m.kind='reply' AND m.state='sent'
     )
-)`;
+))`;
+
+const INQUIRY_OR_CREATED_AT = `COALESCE((
+  SELECT MIN(s.received_at) FROM website_submissions s
+  WHERE s.workspace_id=c.workspace_id AND s.customer_id=c.id
+), c.created_at)`;
+
+const CUSTOMER_SORT_COLUMNS = new Map([
+  ["name", "c.display_name COLLATE NOCASE"],
+  ["primary_contact", "pc.display_name COLLATE NOCASE"],
+  ["status", "c.status COLLATE NOCASE"],
+  ["first_response", "needs_first_response"],
+  ["inquiry_or_created", "julianday(inquiry_or_created_at)"],
+  ["last_note", "julianday(last_note_at)"],
+  ["next_follow_up", "c.display_name COLLATE NOCASE"],
+  [
+    "quickbooks",
+    "CASE quickbooks_sync_status WHEN 'not_linked' THEN 'unlinked' ELSE quickbooks_sync_status END",
+  ],
+  [
+    "qualification",
+    "CASE qualification_classification WHEN 'not_qualified' THEN 'unqualified' ELSE qualification_classification END",
+  ],
+  ["work", "open_estimate_count"],
+]);
 
 const STATUSES = ["lead", "active", "completed", "archived"];
 const CONTACT_STATUSES = ["active", "inactive", "archived"];
@@ -88,13 +117,13 @@ export async function handleCustomers(
       const paged = limitParam !== null || offsetParam !== null;
       const limit = clampNumber(parseNumber(limitParam, 25), 1, 100);
       const offset = clampNumber(parseNumber(offsetParam, 0), 0, Number.MAX_SAFE_INTEGER);
-      const orderBy = {
-        name_asc: "c.display_name COLLATE NOCASE ASC",
-        next_follow_up_asc: "c.display_name COLLATE NOCASE ASC",
-        last_note_desc:
-          "CASE WHEN last_note_at IS NULL THEN 1 ELSE 0 END, last_note_at DESC, c.display_name COLLATE NOCASE ASC",
-      }[sort];
-      if (!orderBy) return badRequest("invalid_sort");
+      const separator = sort.lastIndexOf("_");
+      const sortKey = sort.slice(0, separator);
+      const direction = sort.slice(separator + 1);
+      const sortColumn = CUSTOMER_SORT_COLUMNS.get(sortKey);
+      if (!sortColumn || (direction !== "asc" && direction !== "desc"))
+        return badRequest("invalid_sort");
+      const orderBy = `${sortColumn} ${direction === "asc" ? "ASC" : "DESC"} NULLS LAST, c.display_name COLLATE NOCASE ASC, c.id ASC`;
       const sync = url.searchParams.get("sync")?.trim();
       if (sync === "not_linked") filters.push("ee.id IS NULL");
       else if (sync) {
@@ -106,6 +135,7 @@ export async function handleCustomers(
                 (SELECT classification FROM customer_qualification_assessments q WHERE q.workspace_id=c.workspace_id AND q.customer_id=c.id ORDER BY q.created_at DESC,q.rowid DESC LIMIT 1) AS qualification_classification,
                 pc.display_name AS primary_contact, pc.email, pc.phone,
                 ${NEEDS_FIRST_RESPONSE} AS needs_first_response,
+                ${INQUIRY_OR_CREATED_AT} AS inquiry_or_created_at,
                 COALESCE(ee.sync_status, 'not_linked') AS quickbooks_sync_status,
                 ee.last_synced_at, ee.last_error,
                 (SELECT MAX(a.occurred_at) FROM customer_activities a
@@ -114,7 +144,7 @@ export async function handleCustomers(
                 g.guidance_type,g.interpreted_date,g.cadence_json,g.explanation AS guidance_explanation,
                 (SELECT MAX(a.occurred_at) FROM customer_activities a
                  WHERE a.workspace_id=c.workspace_id AND a.customer_id=c.id
-                   AND a.activity_type='note') AS last_note_at,
+                   AND a.activity_type IN ('note','website_submission')) AS last_note_at,
                 (SELECT COUNT(*) FROM estimates e WHERE e.customer_id=c.id AND COALESCE(e.status,'open') NOT IN ('closed','deleted','rejected')) AS open_estimate_count,
                 (SELECT COALESCE(SUM(i.balance),0) FROM invoices i WHERE i.customer_id=c.id AND COALESCE(i.balance,0)>0) AS open_invoice_balance,
                 (SELECT COALESCE(SUM(o.budget_cents),0) FROM customer_opportunities o
@@ -127,14 +157,15 @@ export async function handleCustomers(
         .bind(...values)
         .all();
       const rows = (result.results ?? []).map((row) => addComputedFollowUp(row));
-      if (sort === "next_follow_up_asc") {
+      if (sortKey === "next_follow_up") {
         rows.sort((a, b) => {
           if (!a.next_follow_up_at && !b.next_follow_up_at)
             return String(a.display_name).localeCompare(String(b.display_name));
           if (!a.next_follow_up_at) return 1;
           if (!b.next_follow_up_at) return -1;
           return (
-            a.next_follow_up_at.localeCompare(b.next_follow_up_at) ||
+            a.next_follow_up_at.localeCompare(b.next_follow_up_at) *
+              (direction === "asc" ? 1 : -1) ||
             String(a.display_name).localeCompare(String(b.display_name))
           );
         });
@@ -964,7 +995,8 @@ async function loadDetail(env: Env, workspaceId: string, id: string) {
     `SELECT c.*,COALESCE(ee.sync_status,'not_linked') quickbooks_sync_status,ee.integration_id,ee.external_id quickbooks_customer_id,ee.last_synced_at,ee.last_error,
             (SELECT MAX(a.occurred_at) FROM customer_activities a WHERE a.workspace_id=c.workspace_id AND a.customer_id=c.id AND a.activity_type='note' AND a.is_human_authored=1) AS last_human_note_at,
             g.guidance_type,g.interpreted_date,g.cadence_json,g.confidence AS guidance_confidence,g.explanation AS guidance_explanation,g.source_note_id,
-            ${NEEDS_FIRST_RESPONSE} AS needs_first_response
+            ${NEEDS_FIRST_RESPONSE} AS needs_first_response,
+            ${INQUIRY_OR_CREATED_AT} AS inquiry_or_created_at
      FROM customers c
      LEFT JOIN external_entities ee ON ee.workspace_id=c.workspace_id AND ee.local_entity_type='customer' AND ee.local_entity_id=c.id
      LEFT JOIN customer_follow_up_guidance g ON g.customer_id=c.id AND g.workspace_id=c.workspace_id
@@ -994,11 +1026,25 @@ async function loadDetail(env: Env, workspaceId: string, id: string) {
       workspaceId,
       id
     ),
-    activities: await listRows(
-      env,
-      `SELECT * FROM customer_activities WHERE workspace_id=? AND customer_id=? ORDER BY occurred_at DESC LIMIT 100`,
-      workspaceId,
-      id
+    activities: (
+      await env.DB.prepare(
+        `SELECT a.*, s.fields_json AS inquiry_fields_json
+         FROM customer_activities a
+         LEFT JOIN website_submissions s ON a.activity_type='website_submission' AND a.source='website'
+           AND s.id=a.external_entity_id AND s.workspace_id=a.workspace_id AND s.customer_id=a.customer_id
+         WHERE a.workspace_id=? AND a.customer_id=?
+         ORDER BY a.occurred_at DESC, a.rowid DESC LIMIT 100`
+      )
+        .bind(workspaceId, id)
+        .all<Record<string, unknown> & { inquiry_fields_json: string | null }>()
+    ).results.map(({ inquiry_fields_json, ...activity }) =>
+      inquiry_fields_json
+        ? {
+            ...activity,
+            activity_type: "note",
+            body: inquiryDetailsText(JSON.parse(inquiry_fields_json)),
+          }
+        : activity
     ),
     tasks: await listRows(
       env,

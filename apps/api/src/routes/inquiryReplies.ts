@@ -182,7 +182,7 @@ export const handleInquiryReplies: SegmentHandler = async (
     const options = await templates();
     return json(
       rows.map((row) => {
-        const { source, project, fields } = describe(row);
+        const { source, project, fields, details } = describe(row);
         const saved = row.payload ? (JSON.parse(row.payload) as Mail) : null;
         const template =
           options.find((t) => t.source === source) ??
@@ -195,6 +195,7 @@ export const handleInquiryReplies: SegmentHandler = async (
           email: row.email,
           source,
           project,
+          details,
           received: row.received_at,
           state: row.state,
           ...(saved

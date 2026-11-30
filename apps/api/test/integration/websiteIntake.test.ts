@@ -280,7 +280,7 @@ describe("website intake", () => {
         to: "shop@example.test",
         subject: "New customer inquiry",
       });
-      for (const line of [
+      const submittedLines = [
         "First name: Original",
         "Last name: Customer",
         "Company: Example Design",
@@ -301,13 +301,15 @@ describe("website intake", () => {
         "Submitted at: 2026-01-01T00:00:00Z",
         "Marketing email consent: Granted",
         "Marketing consent version: website-inquiry-v1",
-      ]) {
+      ];
+      for (const line of submittedLines) {
         expect(emails()[0].text).toContain(line);
       }
       expect(emails()[0].text).not.toMatch(/h2-inquiry-v1|tracking-session-id/);
       const [draft] = (await (await api("customer/" + customer, undefined, "staff")).json()) as {
         text: string;
         files: { id: string }[];
+        details: { label: string; text: string }[];
       }[];
       expect(draft).toMatchObject({
         from: "hello@fromtrees.studio",
@@ -315,6 +317,14 @@ describe("website intake", () => {
         cc: ["staff@example.test"],
       });
       expect(draft.text).toBe("Hi Original, about Walnut table for six.");
+      for (const line of submittedLines) {
+        const separator = line.indexOf(":");
+        expect(draft.details).toContainEqual({
+          label: line.slice(0, separator),
+          text: line.slice(separator + 1).trimStart(),
+        });
+      }
+      expect(JSON.stringify(draft.details)).not.toContain("tracking-session-id");
       expect(draft.files[0].id).toBe(file.id);
       const send = (cc: string[], attachment = replyAttachment) => {
         const form = new FormData();
@@ -780,6 +790,7 @@ describe("website intake", () => {
             firstName: "Conflicting",
             phone: "new",
             lastName: "Added",
+            message: `Inquiry revision ${n}`,
           })
         )
       );
@@ -797,13 +808,19 @@ describe("website intake", () => {
         email: "person@example.com",
         marketing_email_permission: "unknown",
       });
-      expect(
-        await db
-          .prepare(
-            `SELECT count(*) AS n FROM customer_activities WHERE activity_type='website_submission'`
-          )
-          .first()
-      ).toEqual({ n: 3 });
+      const notes = await db
+        .prepare(
+          `SELECT a.body FROM customer_activities a
+           JOIN website_submissions s ON s.id=a.external_entity_id AND s.customer_id=a.customer_id
+           WHERE a.activity_type='note' AND a.source='website' AND a.is_human_authored=0
+           ORDER BY s.external_event_id`
+        )
+        .all<{ body: string }>();
+      expect(notes.results.map(({ body }) => body)).toEqual([
+        expect.stringContaining("First name: Original"),
+        expect.stringContaining("Message:\nInquiry revision 2"),
+        expect.stringContaining("Message:\nInquiry revision 3"),
+      ]);
       expect(await db.prepare(`SELECT count(*) AS n FROM customer_opportunities`).first()).toEqual({
         n: 0,
       });

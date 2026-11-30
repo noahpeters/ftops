@@ -16,6 +16,37 @@ export type Submission = {
   customer_id: string | null;
   received_at: string;
 };
+export type Fields = Record<string, string> & { email: string; externalEventId: string };
+export type Opportunity = {
+  description: string;
+  type: "furniture" | "cabinets" | "other";
+  budgetCents: number;
+};
+export type Consent = {
+  state: "granted" | "revoked" | "not_provided";
+  disclosureVersion?: string;
+  capturedAt?: string;
+};
+
+type StoredInquiryFields = Partial<
+  Record<
+    | "externalEventId"
+    | "email"
+    | "firstName"
+    | "lastName"
+    | "name"
+    | "phone"
+    | "companyName"
+    | "projectType"
+    | "location"
+    | "timeline"
+    | "budget"
+    | "message"
+    | "sourcePath",
+    string
+  >
+> & { marketingConsent?: Consent; opportunity?: Opportunity };
+
 export function readInquiryEnvelope(message: unknown): Record<string, unknown> | undefined {
   if (typeof message !== "string") return;
   try {
@@ -26,8 +57,68 @@ export function readInquiryEnvelope(message: unknown): Record<string, unknown> |
   }
 }
 
+function inquiryDetails(
+  fields: StoredInquiryFields,
+  envelope = readInquiryEnvelope(fields.message)
+) {
+  const { marketingConsent: consent, opportunity } = fields;
+  const formatLabel = (key: string) => {
+    const label = key.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/_/g, " ");
+    return label.charAt(0).toUpperCase() + label.slice(1).toLowerCase();
+  };
+  const lines: [string, unknown][] = [
+    ["Name", fields.name],
+    ["First name", fields.firstName],
+    ["Last name", fields.lastName],
+    ["Company", fields.companyName],
+    ["Email", fields.email],
+    ["Phone", fields.phone],
+    ["Project type", fields.projectType],
+    ["Project location", fields.location],
+    ["Timeline", fields.timeline],
+    ["Budget", fields.budget],
+    ["Source", fields.sourcePath],
+    ["Source kind", envelope?.source_kind],
+    ["Configurator source", envelope?.configurator_source],
+    ["Submission ID", fields.externalEventId],
+    ["Submitted at", envelope?.submitted_at],
+    ["Marketing email consent", consent?.state && formatLabel(consent.state)],
+    ["Marketing consent version", consent?.disclosureVersion],
+    ["Marketing consent captured at", envelope?.submitted_at ? undefined : consent?.capturedAt],
+    ["Opportunity type", opportunity?.type],
+    ["Opportunity budget (cents)", opportunity?.budgetCents],
+    ["Opportunity description", opportunity?.description],
+  ];
+  for (const key of ["utm_source", "utm_medium", "utm_campaign", "utm_content", "utm_term"]) {
+    lines.push([key, envelope?.[key]]);
+  }
+  const message = envelope ? envelope.message : fields.message;
+  if (typeof message === "string" && message) lines.push(["Message", message]);
+  const details = envelope?.details;
+  if (details && typeof details === "object" && !Array.isArray(details)) {
+    for (const [key, value] of Object.entries(details)) {
+      if (key !== "acquisition") lines.push([formatLabel(key), value]);
+    }
+  }
+  return lines
+    .filter(([, value]) => value !== undefined && value !== null && value !== "")
+    .map(([label, value]) => {
+      const text = typeof value === "string" ? value : JSON.stringify(value, null, 2);
+      return { label, text };
+    });
+}
+
+export function inquiryDetailsText(fields: StoredInquiryFields) {
+  return inquiryDetails(fields)
+    .map(({ label, text }) => {
+      const multiline = label === "Message" || /[\r\n]/.test(text);
+      return label + (multiline ? ":\n" : ": ") + text;
+    })
+    .join("\n");
+}
+
 export function describe(row: Submission) {
-  const f = JSON.parse(row.fields_json);
+  const f = JSON.parse(row.fields_json) as StoredInquiryFields;
   const envelope = readInquiryEnvelope(f.message);
   const project =
     typeof envelope?.message === "string"
@@ -43,7 +134,7 @@ export function describe(row: Submission) {
     project_description: project,
     project_type: f.projectType || "",
   };
-  return { source, project, fields };
+  return { source, project, fields, details: inquiryDetails(f, envelope) };
 }
 
 export type Mail = {
