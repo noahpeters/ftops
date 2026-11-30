@@ -24,6 +24,15 @@ import {
   enqueueCustomerNoteFollowUpAnalysis,
 } from "../services/customerFollowUp";
 
+const NEEDS_FIRST_RESPONSE = `EXISTS (
+  SELECT 1 FROM website_submissions s
+  WHERE s.workspace_id=c.workspace_id AND s.customer_id=c.id
+    AND NOT EXISTS (
+      SELECT 1 FROM inquiry_mail m
+      WHERE m.submission_id=s.id AND m.kind='reply' AND m.state='sent'
+    )
+)`;
+
 const STATUSES = ["lead", "active", "completed", "archived"];
 const CONTACT_STATUSES = ["active", "inactive", "archived"];
 const OPPORTUNITY_TYPES = ["furniture", "cabinets", "other"];
@@ -66,6 +75,13 @@ export async function handleCustomers(
         filters.push(`c.status IN (${statuses.map(() => "?").join(",")})`);
         values.push(...statuses);
       }
+      const needsFirstResponse = url.searchParams.get("needsFirstResponse");
+      if (needsFirstResponse !== null) {
+        if (needsFirstResponse !== "1" && needsFirstResponse !== "0")
+          return badRequest("invalid_needs_first_response");
+        filters.push(`${NEEDS_FIRST_RESPONSE} = ?`);
+        values.push(Number(needsFirstResponse));
+      }
       const sort = url.searchParams.get("sort")?.trim() || "name_asc";
       const limitParam = url.searchParams.get("limit");
       const offsetParam = url.searchParams.get("offset");
@@ -89,6 +105,7 @@ export async function handleCustomers(
         `SELECT c.id, c.display_name, c.company_name, c.status, c.lead_source, c.updated_at,
                 (SELECT classification FROM customer_qualification_assessments q WHERE q.workspace_id=c.workspace_id AND q.customer_id=c.id ORDER BY q.created_at DESC,q.rowid DESC LIMIT 1) AS qualification_classification,
                 pc.display_name AS primary_contact, pc.email, pc.phone,
+                ${NEEDS_FIRST_RESPONSE} AS needs_first_response,
                 COALESCE(ee.sync_status, 'not_linked') AS quickbooks_sync_status,
                 ee.last_synced_at, ee.last_error,
                 (SELECT MAX(a.occurred_at) FROM customer_activities a
@@ -946,7 +963,8 @@ async function loadDetail(env: Env, workspaceId: string, id: string) {
   const customerRow = await env.DB.prepare(
     `SELECT c.*,COALESCE(ee.sync_status,'not_linked') quickbooks_sync_status,ee.integration_id,ee.external_id quickbooks_customer_id,ee.last_synced_at,ee.last_error,
             (SELECT MAX(a.occurred_at) FROM customer_activities a WHERE a.workspace_id=c.workspace_id AND a.customer_id=c.id AND a.activity_type='note' AND a.is_human_authored=1) AS last_human_note_at,
-            g.guidance_type,g.interpreted_date,g.cadence_json,g.confidence AS guidance_confidence,g.explanation AS guidance_explanation,g.source_note_id
+            g.guidance_type,g.interpreted_date,g.cadence_json,g.confidence AS guidance_confidence,g.explanation AS guidance_explanation,g.source_note_id,
+            ${NEEDS_FIRST_RESPONSE} AS needs_first_response
      FROM customers c
      LEFT JOIN external_entities ee ON ee.workspace_id=c.workspace_id AND ee.local_entity_type='customer' AND ee.local_entity_id=c.id
      LEFT JOIN customer_follow_up_guidance g ON g.customer_id=c.id AND g.workspace_id=c.workspace_id

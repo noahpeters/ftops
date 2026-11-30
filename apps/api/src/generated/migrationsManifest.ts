@@ -42,7 +42,8 @@ export const MIGRATIONS = [
   "0040_h2_acquisition.sql",
   "0041_h2_acquisition_integration.sql",
   "0042_inquiry_replies.sql",
-  "0043_h2_inquiry_jobs.sql"
+  "0043_h2_inquiry_jobs.sql",
+  "0044_website_submissions_customer_index.sql"
 ] as const;
-export const LATEST_MIGRATION = "0043_h2_inquiry_jobs.sql";
-export const MIGRATIONS_COUNT = 43;
+export const LATEST_MIGRATION = "0044_website_submissions_customer_index.sql";
+export const MIGRATIONS_COUNT = 44;
