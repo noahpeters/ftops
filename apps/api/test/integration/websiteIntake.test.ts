@@ -160,7 +160,7 @@ describe("website intake", () => {
     } as unknown as ExecutionContext;
     const mail = vi.fn(async () => Response.json({ id: "test-receipt" }));
     vi.stubGlobal("fetch", mail);
-    const api = (path: string, body?: unknown, member = "admin", binary = false) =>
+    const api = (path: string, body?: unknown, member = "admin") =>
       handleApiProxyRequest(
         new Request("https://ops.example.test/api/inquiry-replies/default/" + path, {
           method: body === undefined ? "GET" : "POST",
@@ -168,11 +168,9 @@ describe("website intake", () => {
           body:
             body === undefined
               ? undefined
-              : body instanceof FormData
+              : body instanceof FormData || body instanceof Blob
                 ? body
-                : binary
-                  ? String(body)
-                  : JSON.stringify(body),
+                : JSON.stringify(body),
         }),
         { API: { fetch: (request) => route(request as Request, env, ctx) } }
       );
@@ -231,19 +229,34 @@ describe("website intake", () => {
       expect((await submit()).status).toBe(503);
       expect((await api("settings", { mailbox: "shop@example.test" }, "staff")).status).toBe(403);
       expect((await api("settings", { mailbox: "shop@example.test" })).ok).toBe(true);
-      const file = (await (
-        await api("files?filename=guide.txt", "project guide", "admin", true)
-      ).json()) as { id: string };
-      expect(
-        (
-          await api("templates", {
-            source: "furniture",
-            subject: "Your table",
-            text: "Hi {{first_name}}, about {{project_description}}.",
-            files: [file.id],
-          })
-        ).ok
-      ).toBe(true);
+      const attachmentLimit = 15 * 1024 * 1024;
+      const replyAttachment = new Blob(["walnut photos"]);
+      const guideBytes = attachmentLimit - replyAttachment.size;
+      const upload = (filename: string, size: number) =>
+        api("files?filename=" + filename, new Blob([new Uint8Array(size)]));
+      const oversizedUpload = await upload("oversized.txt", attachmentLimit + 1);
+      expect(oversizedUpload.status).toBe(400);
+      expect(await oversizedUpload.json()).toEqual({ error: "Attachment limit is 15 MB" });
+      const guideUpload = await upload("guide.txt", guideBytes);
+      expect(guideUpload.status).toBe(201);
+      const file = (await guideUpload.json()) as { id: string; bytes: number };
+      expect(file.bytes).toBe(guideBytes);
+      const extraUpload = await upload("extra.txt", replyAttachment.size + 1);
+      expect(extraUpload.status).toBe(201);
+      const extraFile = (await extraUpload.json()) as { id: string };
+      const saveTemplate = (files: string[]) =>
+        api("templates", {
+          source: "furniture",
+          subject: "Your table",
+          text: "Hi {{first_name}}, about {{project_description}}.",
+          files,
+        });
+      const oversizedTemplate = await saveTemplate([file.id, extraFile.id]);
+      expect(oversizedTemplate.status).toBe(400);
+      expect(await oversizedTemplate.json()).toEqual({
+        error: "Attachments together must fit within 15 MB",
+      });
+      expect((await saveTemplate([file.id])).ok).toBe(true);
       const receipt = (await (await submit()).json()) as {
         submissionId: string;
         staffNotificationQueued: boolean;
@@ -303,7 +316,7 @@ describe("website intake", () => {
       });
       expect(draft.text).toBe("Hi Original, about Walnut table for six.");
       expect(draft.files[0].id).toBe(file.id);
-      const send = (cc: string[], attachment = new Blob(["walnut photos"])) => {
+      const send = (cc: string[], attachment = replyAttachment) => {
         const form = new FormData();
         form.set(
           "reply",
@@ -320,7 +333,11 @@ describe("website intake", () => {
         return api("send/" + receipt.submissionId, form, "staff");
       };
       expect((await send(["invalid-address"])).status).toBe(400);
-      expect((await send([], new Blob([new Uint8Array(5 * 1024 * 1024)]))).status).toBe(400);
+      const oversizedReply = await send([], new Blob([replyAttachment, "!"]));
+      expect(oversizedReply.status).toBe(400);
+      expect(await oversizedReply.json()).toEqual({
+        error: "Attachments together must fit within 15 MB",
+      });
       const cc = [
         "Design@example.test",
         "design@example.test",
@@ -339,10 +356,11 @@ describe("website intake", () => {
         subject: "Walnut samples",
         text: "We can show you two finishes.",
         attachments: [
-          { filename: "guide.txt", content: btoa("project guide") },
+          { filename: "guide.txt", content: expect.any(String) },
           { filename: "samples.txt", content: btoa("walnut photos") },
         ],
       });
+      expect(emails()[1].attachments[0].content).toHaveLength(Math.ceil(guideBytes / 3) * 4);
       const [sent] = (await (await api("customer/" + customer)).json()) as unknown[];
       expect(sent).toMatchObject({
         state: "sent",
@@ -354,7 +372,9 @@ describe("website intake", () => {
       expect(
         (await env.R2_CUSTOMER_EMAILS_BUCKET.list({ prefix: "inquiry-replies/" })).objects
       ).toHaveLength(1);
-      expect(await (await api("settings")).json()).toMatchObject({ files: [{ id: file.id }] });
+      expect(await (await api("settings")).json()).toMatchObject({
+        files: [{ id: extraFile.id }, { id: file.id }],
+      });
     } finally {
       vi.unstubAllGlobals();
       await mf.dispose();

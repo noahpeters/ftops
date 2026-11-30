@@ -11,7 +11,8 @@ import {
   type Template,
 } from "../services/inquiryMail";
 
-const maxBytes = 5 * 1024 * 1024;
+const maxAttachmentSizeMB = 15;
+const maxBytes = maxAttachmentSizeMB * 1024 * 1024;
 const maxFiles = 12;
 const replyFrom = "hello@fromtrees.studio";
 const emailPattern = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
@@ -109,7 +110,7 @@ export const handleInquiryReplies: SegmentHandler = async (
       if (!name || !validFilename(name)) return badRequest("Invalid filename");
       if (!request.body) return badRequest("Empty file");
       const file = await readUpload(request, maxBytes);
-      if (!file) return badRequest("Attachment limit is 5 MB");
+      if (!file) return badRequest(`Attachment limit is ${maxAttachmentSizeMB} MB`);
       if (!file.size) return badRequest("Empty file");
       const key = crypto.randomUUID();
       await env.R2_CUSTOMER_EMAILS_BUCKET.put("inquiry-templates/" + key, file);
@@ -159,7 +160,7 @@ export const handleInquiryReplies: SegmentHandler = async (
       refs.push(ref);
     }
     if (refs.reduce((sum, x) => sum + x.bytes, 0) > maxBytes)
-      return badRequest("Attachments together must fit within 5 MB");
+      return badRequest(`Attachments together must fit within ${maxAttachmentSizeMB} MB`);
     await db
       .prepare(
         "INSERT INTO inquiry_templates VALUES(?,?,?,?,?) ON CONFLICT(workspace_id,source) DO UPDATE SET subject=excluded.subject,body=excluded.body,files=excluded.files"
@@ -251,7 +252,8 @@ export const handleInquiryReplies: SegmentHandler = async (
       bytes += file.size;
       attachments.push(file);
     }
-    if (bytes > maxBytes) return badRequest("Attachments together must fit within 5 MB");
+    if (bytes > maxBytes)
+      return badRequest(`Attachments together must fit within ${maxAttachmentSizeMB} MB`);
 
     const replyTo = auth.actor.email;
     if (!emailPattern.test(replyTo)) return forbidden("A signed-in email is required");
