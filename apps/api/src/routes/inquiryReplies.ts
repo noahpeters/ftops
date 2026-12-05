@@ -1,3 +1,8 @@
+import {
+  inquiryReplyDomain,
+  requireAuthorizedInquirySender,
+  validEmail,
+} from "../services/inquirySender";
 import { canAccessWorkspace, canAdminWorkspace, requireActor } from "../lib/access";
 import { badRequest, forbidden, json, notFound, methodNotAllowed } from "../lib/http";
 import type { SegmentHandler } from "../lib/router";
@@ -14,8 +19,6 @@ import {
 const maxAttachmentSizeMB = 15;
 const maxBytes = maxAttachmentSizeMB * 1024 * 1024;
 const maxFiles = 12;
-const replyFrom = "hello@fromtrees.studio";
-const emailPattern = /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/;
 
 function validFilename(name: string) {
   return (
@@ -123,7 +126,7 @@ export const handleInquiryReplies: SegmentHandler = async (
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body) return badRequest("Invalid settings");
     if (action === "settings") {
-      if (typeof body.mailbox !== "string" || !emailPattern.test(body.mailbox))
+      if (typeof body.mailbox !== "string" || !validEmail(body.mailbox))
         return badRequest("Enter a valid team email");
       await db
         .prepare(
@@ -169,6 +172,21 @@ export const handleInquiryReplies: SegmentHandler = async (
       .run();
     return json({ saved: true });
   }
+  if (action === "inbound" && !id && request.method === "GET") {
+    if (!canAdminWorkspace(auth.actor, workspace)) return forbidden("forbidden");
+    return json(
+      (
+        await db
+          .prepare(
+            `SELECT i.id,r.submission_id,r.customer_id,i.state,i.attempts,i.next_attempt,i.last_error,i.created_at
+      FROM inquiry_reply_receipts i JOIN inquiry_reply_routes r ON r.token=i.route_token
+      WHERE r.workspace_id=? ORDER BY i.created_at DESC LIMIT 100`
+          )
+          .bind(workspace)
+          .all()
+      ).results
+    );
+  }
   if (!id) return notFound("Route not found");
   if (action === "customer" && request.method === "GET") {
     const rows = (
@@ -200,7 +218,11 @@ export const handleInquiryReplies: SegmentHandler = async (
           state: row.state,
           ...(saved
             ? mailFields(saved)
-            : { from: replyFrom, replyTo: auth.actor.email, cc: [auth.actor.email] }),
+            : {
+                from: auth.actor.email,
+                replyTo: "FTOPS monitored reply address (assigned on send)",
+                cc: [auth.actor.email],
+              }),
           subject:
             saved?.subject ??
             expand(template.subject)
@@ -220,6 +242,7 @@ export const handleInquiryReplies: SegmentHandler = async (
       .bind(id, workspace)
       .first<Submission>();
     if (!row) return notFound("Inquiry not found");
+    if (!validEmail(row.email)) return badRequest("Inquiry recipient email is invalid");
     const reply = await readReply(request).catch(() => null);
     if (!reply) return badRequest("Invalid reply or attachment limit exceeded");
     const { input, uploads } = reply;
@@ -257,13 +280,13 @@ export const handleInquiryReplies: SegmentHandler = async (
       return badRequest(`Attachments together must fit within ${maxAttachmentSizeMB} MB`);
 
     const replyTo = auth.actor.email;
-    if (!emailPattern.test(replyTo)) return forbidden("A signed-in email is required");
+    if (!validEmail(replyTo)) return forbidden("A signed-in email is required");
     const extraCc = input.cc === undefined ? [] : input.cc;
     if (!Array.isArray(extraCc) || extraCc.length > 49)
       return badRequest("Enter up to 49 additional CC addresses");
     const cc = new Map([[replyTo.toLowerCase(), replyTo]]);
     for (const value of extraCc) {
-      if (typeof value !== "string" || value.length > 254 || !emailPattern.test(value.trim()))
+      if (typeof value !== "string" || !validEmail(value.trim()))
         return badRequest("Enter valid CC email addresses");
       const address = value.trim();
       const key = address.toLowerCase();
@@ -292,6 +315,41 @@ export const handleInquiryReplies: SegmentHandler = async (
     const existing = await findReply();
     if (existing) return response(existing);
 
+    try {
+      await requireAuthorizedInquirySender(env, replyTo);
+    } catch {
+      return badRequest(
+        "Your email is not authorized for inquiry delivery. Verify its sending domain with the email provider."
+      );
+    }
+    const routeToken = crypto.randomUUID().replaceAll("-", "");
+    await db
+      .prepare(
+        `INSERT INTO inquiry_reply_routes
+      (token,submission_id,workspace_id,customer_id,recipient,address,created_at)
+      VALUES(?,?,?,?,?,?,?) ON CONFLICT(submission_id) DO NOTHING`
+      )
+      .bind(
+        routeToken,
+        id,
+        workspace,
+        row.customer_id,
+        replyTo,
+        "reply+" + routeToken + "@" + inquiryReplyDomain,
+        new Date().toISOString()
+      )
+      .run();
+    // The winning route is immutable even when two users submit concurrently.
+    const route = await db
+      .prepare(
+        "SELECT token,recipient,address FROM inquiry_reply_routes WHERE submission_id=? AND workspace_id=?"
+      )
+      .bind(id, workspace)
+      .first<{ token: string; recipient: string; address: string }>();
+    if (!route) throw Error("reply_route_missing");
+    if (route.recipient !== replyTo)
+      return badRequest("Another user has already started this response");
+    const address = route.address;
     const bucket = env.R2_CUSTOMER_EMAILS_BUCKET;
     const keys: string[] = [];
     try {
@@ -307,9 +365,10 @@ export const handleInquiryReplies: SegmentHandler = async (
       throw error;
     }
     const payload: Mail = {
-      from: replyFrom,
+      from: replyTo,
       to: row.email,
-      reply_to: replyTo,
+      reply_to: address,
+      headers: { "Message-ID": "<inquiry-" + route.token + "@" + inquiryReplyDomain + ">" },
       cc: Array.from(cc.values()),
       subject: input.subject,
       text: input.text,

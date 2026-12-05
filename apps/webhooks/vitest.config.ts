@@ -13,5 +13,8 @@ export default defineConfig({
   test: {
     environment: "node",
     include: ["test/**/*.test.ts"],
+    // Ingress fixtures start Miniflare and apply the shared API migrations.
+    fileParallelism: false,
+    testTimeout: 30_000,
   },
 });
