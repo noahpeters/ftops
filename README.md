@@ -11,8 +11,11 @@ This repo contains the ftops API (Cloudflare Worker + D1) and UI (React Router S
 
 ## Getting started
 
+Use Node.js 24 LTS, matching CI. The standalone email routing tests require
+Node.js 22.13 or newer for the built-in SQLite module.
+
 ```sh
-npm install
+npm ci
 ```
 
 ## Local development

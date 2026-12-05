@@ -72,3 +72,86 @@ The application endpoints are:
 The Email Worker can receive a local RFC 822 message through Wrangler’s email-event endpoint. The API integration suite covers workspace isolation, Contact matching, AI candidates, provenance, and attachment application, while Doodle unit coverage exercises booking field extraction, budget handling, classification, reschedule behavior, and sender recognition.
 
 GitHub Actions configures the workspace mailboxes and authorized workspace users after deploying `ftops-email`, then idempotently enables routing only for `ops.fromtrees.studio` and upserts both Worker address rules. The apex `fromtrees.studio` iCloud MX records are never changed.
+
+## Staff replies through FTOPS
+
+Migration `0045_customer_email_routing.sql` adds conversation routes, explicit staff
+send-as grants and a durable delivery outbox. Direct mail from an unambiguous Contact
+can be forwarded to workspace staff before AI extraction completes. Staff archives
+and Doodle notifications retain their existing ingestion behavior. Forwarding is
+opted in by provisioning staff send-as grants; an ordinary forwarding authorization
+alone does not enable delivery.
+
+Each forwarded message has Reply-To `reply+<opaque-conversation-id>@<inbound-domain>`.
+Staff replies and subsequent customer replies use the existing signed Email Worker
+endpoint and private MIME archive. The route fixes the workspace, Customer and
+original customer address. A customer cannot select another Customer by changing
+To, CC, Reply-To, quoted text or subject. Staff must still be a workspace user, an
+enabled workspace forwarder and have an enabled send-as grant. Other contacts and
+staff in other workspaces cannot use the route. All relay messages require a single
+header From matching the authenticated envelope sender and a passing DMARC result
+in the first raw Authentication-Results field prepended by Cloudflare's receiving
+MX. Unsupported/malformed authentication evidence fails closed. Later fields are
+never searched for passing evidence.
+
+Plain text, HTML, decoded attachments (including attached RFC 822 messages and inline
+Content-IDs), References and In-Reply-To survive the relay. Generated relay Message-IDs
+are stable across retries. Staff replies create immutable customer notes and copy
+attachments to the existing protected note-file bucket. The note and delivery jobs
+are committed in one D1 transaction. Notes describe correspondence accepted for
+delivery; delivery status and provider receipts are tracked separately. Staff and
+customer deliveries use fixed recipients; CC/BCC from incoming messages never expand
+the relay. Relay markers and automatic replies are rejected to prevent forwarding
+loops. Duplicate events and repeat Message-IDs from the same sender/conversation do
+not create additional notes or deliveries.
+Human-authored staff replies retain `Auto-Submitted: no`; automated forwarding to
+staff uses `auto-generated`. Both directions retain the FTOPS relay loop marker.
+Retries also restore the applied state of an outgoing ingestion if its note/outbox
+transaction committed but the database acknowledgement was lost.
+
+The minute scheduler retries pending deliveries with a stable Resend idempotency
+key, a claim lease and a 15-second provider timeout. Payloads are persisted before
+sending and remain unchanged across retries. After 23 hours from the first attempt,
+ambiguous jobs become `needs_review`, before the provider's 24-hour idempotency window
+expires. Never reset or resend an ambiguous job without first reconciling provider
+receipts. Disabled routes and revoked staff membership/grants are checked again at
+send time. `GET /customer-emails/deliveries?workspaceId=...` exposes attempts, state,
+last error and provider receipt only within the authorized workspace. Existing
+Needs attention ingestion views expose failures before outbox creation. Stale queued,
+processing and transient failed ingestions are recovered by hourly maintenance.
+
+### Staff forwarding setup
+
+Inquiry replies use a 32-character token. Forwarded customer conversations use a
+hyphenated UUID. Both reach the same Email Worker and require signed streaming
+ingress. The conversation route also checks enabled workspace membership and
+the exact configured From grant. Provision a staff grant only after the
+email provider authorizes the From identity, using lowercase email addresses:
+
+```sql
+INSERT INTO email_staff_senders(workspace_id,email,from_address,enabled)
+VALUES ('<workspace>', '<staff-login-email>', '<provider-authorized-from>', 1)
+ON CONFLICT(workspace_id,email) DO UPDATE
+SET from_address=excluded.from_address,enabled=1;
+```
+
+The staff login must also exist in `users` and be enabled in
+`email_ingestion_forwarders` in that workspace. Disable the grant to revoke send-as.
+Configure `reply@ops.fromtrees.studio` to the same Email Worker (the deployment workflow
+now declares this literal address). Enable Email Routing subaddressing in Cloudflare
+Settings so `reply+...` reaches that literal rule while preserving `message.to`.
+This uses no catch-all and does not modify apex MX records. Enable subaddressing
+before provisioning grants. Other inbound domains require the equivalent literal
+`reply@<domain>` route and subaddressing configuration.
+See [Cloudflare's subaddressing documentation](https://developers.cloudflare.com/email-service/configuration/email-routing-addresses/#subaddressing)
+and [receiving authentication requirements](https://developers.cloudflare.com/email-service/api/route-emails/email-handler/#authentication-results).
+
+### Routing checks
+
+`npm --workspace apps/api run test:routing` exercises real SQLite migrations and the
+routing state machine, with the MIME parser stubbed at its boundary. It covers two
+staff, two customers and two workspaces, threading, HTML, attachment delivery and note
+storage, repeated events, invalid routes, revoked grants, provider failures and
+idempotency expiry. The integration test `customerEmailRouting.test.ts` uses actual
+MIME parsing, R2, D1, the ingestion entry point and event processor. Both checks are
+included in API verification. Node 22.13+ is required for the standalone SQLite check.
