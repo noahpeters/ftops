@@ -1,45 +1,16 @@
+import { color } from "@from-trees/ui/tokens.stylex";
 import stylex from "~/lib/stylex";
 export const styles = stylex.create({
   dashboard: {
     padding: { default: "32px", "@media (max-width: 540px)": "20px 14px" },
     maxWidth: "1560px",
     margin: "auto",
-    color: "#302f29",
-  },
-  heading: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: { default: "center", "@media (max-width: 900px)": "start" },
-    gap: "24px",
-    marginBottom: "28px",
-    flexDirection: { default: null, "@media (max-width: 900px)": "column" },
-  },
-  title: {
-    fontSize: { default: "30px", "@media (max-width: 540px)": "25px" },
-    letterSpacing: "-0.04em",
-    margin: "4px 0 8px",
+    color: color.ink,
   },
   intro: {
-    color: "#706d64",
+    color: color.muted,
     margin: "4px 0",
     fontSize: "14px",
-  },
-  cardIntro: {
-    color: "#706d64",
-    margin: "4px 0",
-    fontSize: "12px",
-    marginTop: "7px",
-  },
-  eyebrow: {
-    fontSize: "10px",
-    letterSpacing: "0.16em",
-    fontWeight: "600",
-  },
-  controls: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: "10px",
-    alignItems: "end",
   },
   constructionGrid: {
     display: "grid",
@@ -48,21 +19,10 @@ export const styles = stylex.create({
     marginTop: "14px",
     marginBottom: "18px",
   },
-  constructionInput: {
-    width: "100%",
-    minWidth: "0",
-    boxSizing: "border-box",
-  },
   exportActions: {
     display: "flex",
     flexWrap: "wrap",
     gap: "10px",
-  },
-  controlLabel: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "5px",
-    fontSize: "12px",
   },
   button: {
     fontFamily: "inherit",
@@ -73,16 +33,12 @@ export const styles = stylex.create({
       cursor: "default",
     },
   },
-  formFont: {
-    fontFamily: "inherit",
-    fontSize: "inherit",
-  },
   controlButton: {
-    backgroundColor: "#fffdf8",
-    border: "1px solid #d8d3c8",
+    backgroundColor: color.surface,
+    border: `1px solid ${color.border}`,
     borderRadius: "6px",
     padding: "9px 14px",
-    color: "#3f4434",
+    color: color.ink,
   },
   metrics: {
     display: "grid",
@@ -93,18 +49,6 @@ export const styles = stylex.create({
     },
     gap: { default: "12px", "@media (max-width: 540px)": "8px" },
   },
-  metric: {
-    backgroundColor: "#fffdf8",
-    border: "1px solid #e0dbd0",
-    borderRadius: "8px",
-    padding: { default: "18px 16px", "@media (max-width: 540px)": "14px" },
-  },
-  metricLabel: {
-    fontSize: "12px",
-    fontWeight: "500",
-    margin: "0 0 14px",
-    color: "#706d64",
-  },
   metricValue: {
     fontSize: "32px",
     fontWeight: "500",
@@ -112,13 +56,13 @@ export const styles = stylex.create({
   },
   metricNote: {
     fontSize: "11px",
-    color: "#767268",
+    color: color.muted,
     lineHeight: "1.5",
     margin: "8px 0 0",
   },
   coverage: {
     fontSize: "12px",
-    color: "#777469",
+    color: color.muted,
     lineHeight: "1.65",
     margin: "14px 0 24px",
   },
@@ -130,30 +74,9 @@ export const styles = stylex.create({
     },
     gap: "18px",
   },
-  card: {
-    backgroundColor: "#fffdf8",
-    border: "1px solid #e0dbd0",
-    borderRadius: "10px",
-    padding: { default: "22px", "@media (max-width: 540px)": "16px" },
-    marginBottom: "20px",
-    minWidth: "0",
-  },
-  cardHeading: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "start",
-    gap: "16px",
-    marginBottom: "18px",
-    flexWrap: { default: null, "@media (max-width: 540px)": "wrap" },
-  },
-  cardTitle: {
-    fontSize: "17px",
-    fontWeight: "500",
-    margin: "0",
-  },
   cardMeta: {
     fontSize: "11px",
-    color: "#79766d",
+    color: color.muted,
     whiteSpace: "nowrap",
   },
   chart: {
@@ -161,7 +84,7 @@ export const styles = stylex.create({
     gap: "3px",
     height: "170px",
     alignItems: "end",
-    borderBottom: "1px solid #e2ddd3",
+    borderBottom: `1px solid ${color.border}`,
   },
   barColumn: {
     flex: "1",
@@ -171,7 +94,7 @@ export const styles = stylex.create({
     alignItems: "end",
   },
   bar: {
-    backgroundColor: "#727e62",
+    backgroundColor: color.accent,
     width: "100%",
     borderRadius: "3px 3px 0 0",
   },
@@ -179,42 +102,12 @@ export const styles = stylex.create({
     display: "flex",
     justifyContent: "space-between",
     fontSize: "11px",
-    color: "#79766d",
+    color: color.muted,
     marginTop: "10px",
-  },
-  tableScroll: {
-    overflow: "auto",
-  },
-  table: {
-    borderCollapse: "collapse",
-    width: "100%",
-    fontSize: "13px",
-  },
-  th: {
-    textAlign: "left",
-    color: "#79766d",
-    fontSize: "11px",
-    fontWeight: "500",
-    padding: "0 12px 12px 0",
-    whiteSpace: "nowrap",
-  },
-  td: {
-    borderTop: "1px solid #ece7dc",
-    padding: "12px 12px 12px 0",
-    verticalAlign: "top",
-  },
-  tableStrong: {
-    fontWeight: "500",
-  },
-  tableSmall: {
-    display: "block",
-    marginTop: "4px",
-    color: "#817c70",
-    overflowWrap: "anywhere",
   },
   footnote: {
     fontSize: "11px",
-    color: "#827c70",
+    color: color.muted,
     lineHeight: "1.6",
   },
   designs: {
@@ -227,21 +120,6 @@ export const styles = stylex.create({
     },
     gap: "16px",
   },
-  design: {
-    height: "auto",
-    minHeight: "0",
-    padding: "0",
-    overflow: "hidden",
-    textAlign: "left",
-    backgroundColor: "#f5f1e8",
-    border: "1px solid #e2dccf",
-    borderRadius: "7px",
-    color: "inherit",
-    ":hover": {
-      borderColor: "#7a806a",
-      boxShadow: "0 2px 10px #383e3210",
-    },
-  },
   plan: {
     display: "block",
     width: "100%",
@@ -251,7 +129,7 @@ export const styles = stylex.create({
   },
   designInfo: {
     padding: "12px 14px",
-    backgroundColor: "#fffdf8",
+    backgroundColor: color.surface,
   },
   designTitle: {
     fontSize: "12px",
@@ -260,7 +138,7 @@ export const styles = stylex.create({
   },
   designMeta: {
     fontSize: "10px",
-    color: "#7b766c",
+    color: color.muted,
     display: "block",
     marginTop: "5px",
   },
@@ -269,20 +147,12 @@ export const styles = stylex.create({
     display: "grid",
     placeItems: "center",
     fontSize: "12px",
-    color: "#777",
+    color: color.muted,
   },
   empty: {
     padding: "24px 0",
-    color: "#7d786e",
+    color: color.muted,
     fontSize: "13px",
-  },
-  textButton: {
-    backgroundColor: "none",
-    border: "0",
-    textDecoration: "underline",
-    color: "#596445",
-    padding: "0",
-    whiteSpace: "nowrap",
   },
   pagination: {
     display: "flex",
@@ -290,40 +160,16 @@ export const styles = stylex.create({
     alignItems: "center",
     gap: "12px",
     fontSize: "12px",
-    color: "#79766d",
-  },
-  dialog: {
-    border: "1px solid #d7d0c1",
-    borderRadius: "12px",
-    padding: "24px",
-    boxSizing: "border-box",
-    width: "min(700px, calc(100% - 24px))",
-    color: "#302f29",
-    backgroundColor: "#fffdf8",
-    "::backdrop": {
-      backgroundColor: "#252a2377",
-    },
+    color: color.muted,
   },
   dialogPlan: {
     height: "min(58vh, 500px)",
-    backgroundColor: "#f3efe6",
+    backgroundColor: color.subtle,
     borderRadius: "8px",
-  },
-  dialogText: {
-    fontSize: "13px",
-  },
-  notice: {
-    padding: "24px",
-    backgroundColor: "#fffdf8",
-    border: "1px solid #e0dbd0",
-    borderRadius: "8px",
-  },
-  noticeTitle: {
-    fontSize: "18px",
   },
   focus: {
     ":focus-visible": {
-      outline: "2px solid #63724f",
+      outline: `2px solid ${color.focus}`,
       outlineOffset: "3px",
     },
   },

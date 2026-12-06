@@ -31,6 +31,12 @@ type Pages = {
       "recordUri": string;
     };
   };
+  "/analytics": {
+    params: {};
+  };
+  "/configurator": {
+    params: {};
+  };
   "/events": {
     params: {};
   };
@@ -70,6 +76,11 @@ type Pages = {
   "/integrations": {
     params: {};
   };
+  "/integrations/:integrationId/analytics": {
+    params: {
+      "integrationId": string;
+    };
+  };
   "/ingest": {
     params: {};
   };
@@ -89,7 +100,7 @@ type Pages = {
 type RouteFiles = {
   "root.tsx": {
     id: "root";
-    page: "/" | "/legal" | "/legal/privacy" | "/legal/eula" | "/plan-preview" | "/plan-preview/:recordUri" | "/events" | "/demo" | "/templates" | "/templates/:templateKey" | "/projects" | "/projects/:projectId" | "/customers" | "/customers/:customerId" | "/tasks" | "/tasks/kanban" | "/integrations" | "/ingest" | "/workspaces" | "/users" | "/*";
+    page: "/" | "/legal" | "/legal/privacy" | "/legal/eula" | "/plan-preview" | "/plan-preview/:recordUri" | "/analytics" | "/configurator" | "/events" | "/demo" | "/templates" | "/templates/:templateKey" | "/projects" | "/projects/:projectId" | "/customers" | "/customers/:customerId" | "/tasks" | "/tasks/kanban" | "/integrations" | "/integrations/:integrationId/analytics" | "/ingest" | "/workspaces" | "/users" | "/*";
   };
   "routes/legal-layout.tsx": {
     id: "routes/legal-layout";
@@ -105,7 +116,7 @@ type RouteFiles = {
   };
   "routes/root.tsx": {
     id: "routes/root";
-    page: "/" | "/plan-preview" | "/plan-preview/:recordUri" | "/events" | "/demo" | "/templates" | "/templates/:templateKey" | "/projects" | "/projects/:projectId" | "/customers" | "/customers/:customerId" | "/tasks" | "/tasks/kanban" | "/integrations" | "/ingest" | "/workspaces" | "/users" | "/*";
+    page: "/" | "/plan-preview" | "/plan-preview/:recordUri" | "/analytics" | "/configurator" | "/events" | "/demo" | "/templates" | "/templates/:templateKey" | "/projects" | "/projects/:projectId" | "/customers" | "/customers/:customerId" | "/tasks" | "/tasks/kanban" | "/integrations" | "/integrations/:integrationId/analytics" | "/ingest" | "/workspaces" | "/users" | "/*";
   };
   "routes/index.tsx": {
     id: "routes/index";
@@ -118,6 +129,14 @@ type RouteFiles = {
   "routes/plan-preview-record.tsx": {
     id: "routes/plan-preview-record";
     page: "/plan-preview/:recordUri";
+  };
+  "routes/analytics.tsx": {
+    id: "routes/analytics";
+    page: "/analytics";
+  };
+  "routes/configurator.tsx": {
+    id: "routes/configurator";
+    page: "/configurator";
   };
   "routes/events.tsx": {
     id: "routes/events";
@@ -163,6 +182,10 @@ type RouteFiles = {
     id: "routes/integrations";
     page: "/integrations";
   };
+  "routes/integration-analytics.tsx": {
+    id: "routes/integration-analytics";
+    page: "/integrations/:integrationId/analytics";
+  };
   "routes/ingest.tsx": {
     id: "routes/ingest";
     page: "/ingest";
@@ -190,6 +213,8 @@ type RouteModules = {
   "routes/index": typeof import("./src/routes/index.tsx");
   "routes/plan-preview": typeof import("./src/routes/plan-preview.tsx");
   "routes/plan-preview-record": typeof import("./src/routes/plan-preview-record.tsx");
+  "routes/analytics": typeof import("./src/routes/analytics.tsx");
+  "routes/configurator": typeof import("./src/routes/configurator.tsx");
   "routes/events": typeof import("./src/routes/events.tsx");
   "routes/demo": typeof import("./src/routes/demo.tsx");
   "routes/templates": typeof import("./src/routes/templates.tsx");
@@ -201,6 +226,7 @@ type RouteModules = {
   "routes/tasks": typeof import("./src/routes/tasks.tsx");
   "routes/tasks-kanban": typeof import("./src/routes/tasks-kanban.tsx");
   "routes/integrations": typeof import("./src/routes/integrations.tsx");
+  "routes/integration-analytics": typeof import("./src/routes/integration-analytics.tsx");
   "routes/ingest": typeof import("./src/routes/ingest.tsx");
   "routes/workspaces": typeof import("./src/routes/workspaces.tsx");
   "routes/users": typeof import("./src/routes/users.tsx");

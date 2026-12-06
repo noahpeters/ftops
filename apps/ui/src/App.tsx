@@ -1,7 +1,15 @@
-("use client");
+"use client";
 
 import { InquirySettings, UnmatchedInquiry } from "./features/customers/InquiryReplies";
 import {
+  Button,
+  DataTable,
+  Panel,
+  Status,
+  Switch,
+  TextArea,
+  WorkspaceHeader,
+  type TableQuery,
   Icon,
   Select,
   TextInput,
@@ -22,7 +30,7 @@ import {
 } from "react";
 import { Navigate, Outlet, useLocation, useNavigate, useParams } from "react-router";
 import stylex from "~/lib/stylex";
-import { colors, radius } from "./theme/tokens.stylex";
+
 import { buildUrl, fetchJson, fetchMe, setDebugEmailHeader } from "./lib/api";
 import { DevMigrationBanner } from "./components/DevMigrationBanner";
 import { ServerStatus } from "./components/ServerStatus";
@@ -119,11 +127,11 @@ const styles = stylex.create({
     alignItems: "center",
   },
   secondaryButton: {
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
+    border: `1px solid ${color.border}`,
+    backgroundColor: color.surface,
+    color: color.ink,
     padding: "8px 12px",
-    borderRadius: radius.sm,
+    borderRadius: 4,
     cursor: "pointer",
   },
   checkbox: {
@@ -133,17 +141,17 @@ const styles = stylex.create({
   },
   urlHint: {
     fontSize: "12px",
-    color: colors.textMuted,
+    color: color.muted,
   },
   highlight: {
     padding: "12px 14px",
-    borderRadius: radius.md,
-    backgroundColor: colors.surfaceAlt,
-    border: `1px solid ${colors.border}`,
+    borderRadius: 8,
+    backgroundColor: color.subtle,
+    border: `1px solid ${color.border}`,
   },
   highlightWarning: {
-    backgroundColor: colors.warnBg,
-    borderColor: colors.warnText,
+    backgroundColor: color.warningSurface,
+    borderColor: color.warning,
   },
   results: {
     display: "flex",
@@ -151,45 +159,45 @@ const styles = stylex.create({
     gap: "12px",
   },
   error: {
-    color: colors.errorText,
+    color: color.danger,
   },
   meta: {
     display: "flex",
     flexWrap: "wrap",
     gap: "12px",
     fontSize: "12px",
-    color: colors.textSubtle,
+    color: color.muted,
   },
   metaText: {
     fontSize: "14px",
     lineHeight: "1.5",
-    color: colors.textMuted,
+    color: color.muted,
   },
   jsonBlock: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
+    border: `1px solid ${color.border}`,
+    borderRadius: 8,
+    backgroundColor: color.surface,
     overflow: "hidden",
   },
   jsonHeader: {
     padding: "10px 14px",
-    borderBottom: `1px solid ${colors.border}`,
-    backgroundColor: colors.surfaceAlt,
+    borderBottom: `1px solid ${color.border}`,
+    backgroundColor: color.subtle,
     fontSize: "12px",
     textTransform: "uppercase",
     letterSpacing: "0.08em",
   },
   tableWrap: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
+    border: `1px solid ${color.border}`,
+    borderRadius: 8,
     overflowX: "auto",
   },
   empty: {
-    color: colors.textSubtle,
+    color: color.muted,
   },
   divider: {
     height: "1px",
-    backgroundColor: colors.border,
+    backgroundColor: color.border,
     margin: "12px 0",
   },
   panelSub: {
@@ -325,6 +333,10 @@ export default function App(): JSX.Element {
   const [testPayload, setTestPayload] = useState('{\n  "hello": "world"\n}');
   const [testState, setTestState] = useState<EventsTestState>({});
   const [testLoading, setTestLoading] = useState(false);
+  const [clipboardNotice, setClipboardNotice] = useState<{
+    message: string;
+    failed: boolean;
+  } | null>(null);
 
   const [selectedProjectId, setSelectedProjectId] = useState<string | null>(null);
   const [debugEmail, setDebugEmail] = useState<string>("");
@@ -607,9 +619,9 @@ export default function App(): JSX.Element {
   async function copyToClipboard(label: string, value: string): Promise<void> {
     try {
       await navigator.clipboard.writeText(value);
-      alert(`${label} copied to clipboard.`);
-    } catch (error) {
-      alert("Copy failed. Please copy manually.");
+      setClipboardNotice({ message: `${label} copied to clipboard.`, failed: false });
+    } catch {
+      setClipboardNotice({ message: "Copy failed. Please copy manually.", failed: true });
     }
   }
 
@@ -737,43 +749,45 @@ export default function App(): JSX.Element {
     <AppContext.Provider value={appContextValue}>
       <ThemeProvider>
         <div className={stylex(styles.app)}>
-          <header className={stylex(styles.appHeader)}>
-            <span className={stylex(styles.brand)}>
-              <Icon name="table" />
-              ftops
-            </span>
-            <div className={stylex(styles.workspaceSelect)}>
-              <Select
-                id="workspace-select"
-                aria-label="Workspace"
-                value={selectedWorkspaceId ?? ""}
-                onChange={(event) => setSelectedWorkspaceId(event.target.value)}
-                disabled={workspaceLoading || workspaces.length === 0}
-              >
-                {workspaces.length === 0 && <option value="">Workspace</option>}
-                {workspaces.map((workspace) => (
-                  <option key={workspace.id} value={workspace.id}>
-                    {workspace.name}
-                  </option>
-                ))}
-              </Select>
+          <header>
+            <div className={stylex(styles.appHeader)}>
+              <span className={stylex(styles.brand)}>
+                <Icon name="table" />
+                ftops
+              </span>
+              <div className={stylex(styles.workspaceSelect)}>
+                <Select
+                  id="workspace-select"
+                  aria-label="Workspace"
+                  value={selectedWorkspaceId ?? ""}
+                  onChange={(event) => setSelectedWorkspaceId(event.target.value)}
+                  disabled={workspaceLoading || workspaces.length === 0}
+                >
+                  {workspaces.length === 0 && <option value="">Workspace</option>}
+                  {workspaces.map((workspace) => (
+                    <option key={workspace.id} value={workspace.id}>
+                      {workspace.name}
+                    </option>
+                  ))}
+                </Select>
+              </div>
+              {import.meta.env.DEV && (
+                <TextInput
+                  id="debug-email"
+                  aria-label="Dev identity"
+                  type="email"
+                  placeholder="Dev identity"
+                  value={debugEmail}
+                  onChange={(event) => setDebugEmail(event.target.value)}
+                />
+              )}
+              <a className={stylex(styles.logout)} href="/cdn-cgi/access/logout">
+                Log out
+              </a>
             </div>
-            {import.meta.env.DEV && (
-              <TextInput
-                id="debug-email"
-                aria-label="Dev identity"
-                type="email"
-                placeholder="Dev identity"
-                value={debugEmail}
-                onChange={(event) => setDebugEmail(event.target.value)}
-              />
-            )}
-            <a className={stylex(styles.logout)} href="/cdn-cgi/access/logout">
-              Log out
-            </a>
+            <ServerStatus />
           </header>
-          <ServerStatus />
-          <div className={stylex(styles.workspaceBody)}>
+          <main className={stylex(styles.workspaceBody)}>
             <WorkspaceLayout
               title="Navigation"
               groups={navigation}
@@ -784,12 +798,17 @@ export default function App(): JSX.Element {
               }
               onNavigate={({ href }) => navigate(href)}
             >
-              <main className={stylex(styles.mainContent)}>
+              <div className={stylex(styles.mainContent)}>
                 <DevMigrationBanner />
+                {clipboardNotice && (
+                  <Status tone={clipboardNotice.failed ? "danger" : "success"}>
+                    {clipboardNotice.message}
+                  </Status>
+                )}
                 <Outlet />
-              </main>
+              </div>
             </WorkspaceLayout>
-          </div>
+          </main>
         </div>
       </ThemeProvider>
     </AppContext.Provider>
@@ -848,7 +867,11 @@ export function PlanPreviewRoute(): JSX.Element {
   );
 
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!actor?.isSystemAdmin) {
     return <NotAuthorized />;
@@ -856,7 +879,7 @@ export function PlanPreviewRoute(): JSX.Element {
 
   return (
     <section className={stylex(styles.panel)}>
-      <h2>Plan Preview</h2>
+      <WorkspaceHeader label="Operations" title="Plan Preview" level={1} />
       <div className={stylex(styles.previewLayout)}>
         <RecordSidebar
           selectedUri={recordUri}
@@ -865,30 +888,26 @@ export function PlanPreviewRoute(): JSX.Element {
           }}
         />
         <div className={stylex(styles.previewMain)}>
-          <div className={stylex(styles.formRow)}>
-            <label htmlFor="record-uri">Record URI</label>
-            <input
-              id="record-uri"
-              type="text"
-              value={recordUri}
-              onChange={(event) => setRecordUri(event.target.value)}
-              placeholder="manual://proposal/demo"
-            />
-          </div>
+          <TextInput
+            label="Record URI"
+            value={recordUri}
+            onChange={(event) => setRecordUri(event.target.value)}
+            placeholder="manual://proposal/demo"
+          />
 
           <div className={stylex(styles.exampleRow)}>
             <span>Example URIs:</span>
             {EXAMPLE_URIS.map((uri) => (
-              <button key={uri} type="button" onClick={() => navigateToRecord(uri, false)}>
+              <Button key={uri} type="button" onPress={() => navigateToRecord(uri, false)}>
                 {uri}
-              </button>
+              </Button>
             ))}
           </div>
 
           <div className={stylex(styles.actions)}>
-            <button
+            <Button
               type="button"
-              onClick={() => {
+              onPress={() => {
                 void runPreview();
                 const trimmed = recordUri.trim();
                 if (trimmed) {
@@ -898,37 +917,33 @@ export function PlanPreviewRoute(): JSX.Element {
                   }
                 }
               }}
-              disabled={previewLoading}
+              isDisabled={previewLoading}
             >
               {previewLoading ? "Running..." : "Run Preview"}
-            </button>
-            <button
+            </Button>
+            <Button
               type="button"
-              className={stylex(styles.secondaryButton)}
-              onClick={materializeTasks}
-              disabled={materializeLoading || !recordUri.trim()}
+              onPress={materializeTasks}
+              isDisabled={materializeLoading || !recordUri.trim()}
             >
               {materializeLoading ? "Materializing..." : "Create Project + Materialize Tasks"}
-            </button>
-            <label className={stylex(styles.checkbox)}>
-              <input
-                type="checkbox"
-                checked={autoRunOnSelect}
-                onChange={(event) => setAutoRunOnSelect(event.target.checked)}
-              />
-              Auto-run on select
-            </label>
+            </Button>
+            <Switch
+              label="Auto-run on select"
+              selected={autoRunOnSelect}
+              onChange={setAutoRunOnSelect}
+            />
             {previewUrl && <span className={stylex(styles.urlHint)}>{previewUrl}</span>}
           </div>
 
           {materializeMessage && (
-            <div className={stylex(styles.highlight)}>
+            <Status>
               <strong>Materialize:</strong> {materializeMessage}
-            </div>
+            </Status>
           )}
 
           <div className={stylex(styles.results)}>
-            {previewState.error && <div className={stylex(styles.error)}>{previewState.error}</div>}
+            {previewState.error && <Status tone="danger">{previewState.error}</Status>}
 
             {previewState.status !== undefined && (
               <div className={stylex(styles.meta)}>
@@ -949,58 +964,66 @@ export function PlanPreviewRoute(): JSX.Element {
                 <div>
                   <strong>plan_id:</strong> {planId}
                 </div>
-                <button type="button" onClick={() => copyToClipboard("plan_id", planId)}>
+                <Button type="button" onPress={() => copyToClipboard("plan_id", planId)}>
                   Copy plan_id
-                </button>
+                </Button>
               </div>
             )}
 
             {warnings && warnings.length > 0 && (
-              <div className={stylex(styles.highlight, styles.highlightWarning)}>
+              <Status tone="warning">
                 <strong>Warnings:</strong>
                 <ul>
                   {warnings.map((warning) => (
                     <li key={warning}>{warning}</li>
                   ))}
                 </ul>
-              </div>
+              </Status>
             )}
 
             <ContextViewer data={previewState.data} />
 
             {previewState.data !== undefined && (
-              <div className={stylex(styles.jsonBlock)}>
-                <div className={stylex(styles.jsonHeader)}>
-                  <strong>Response JSON</strong>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      copyToClipboard(
-                        "response JSON",
-                        previewState.text || JSON.stringify(previewState.data, null, 2)
-                      )
-                    }
-                  >
-                    Copy JSON
-                  </button>
-                </div>
+              <Panel
+                title="Response JSON"
+                actions={
+                  <>
+                    {" "}
+                    <Button
+                      type="button"
+                      onPress={() =>
+                        copyToClipboard(
+                          "response JSON",
+                          previewState.text || JSON.stringify(previewState.data, null, 2)
+                        )
+                      }
+                    >
+                      Copy JSON
+                    </Button>{" "}
+                  </>
+                }
+              >
                 <JsonView data={previewState.data} />
-              </div>
+              </Panel>
             )}
 
             {previewState.data === undefined && previewState.text && (
-              <div className={stylex(styles.jsonBlock)}>
-                <div className={stylex(styles.jsonHeader)}>
-                  <strong>Response Text</strong>
-                  <button
-                    type="button"
-                    onClick={() => copyToClipboard("response text", previewState.text || "")}
-                  >
-                    Copy text
-                  </button>
-                </div>
+              <Panel
+                title="Response Text"
+                actions={
+                  <>
+                    {" "}
+                    <Button
+                      type="button"
+                      onPress={() => copyToClipboard("response text", previewState.text || "")}
+                    >
+                      Copy text
+                    </Button>{" "}
+                  </>
+                }
+              >
                 <pre>{previewState.text}</pre>
-              </div>
+              </Panel>
             )}
           </div>
         </div>
@@ -1034,8 +1057,25 @@ export function EventsRoute(): JSX.Element {
     copyToClipboard,
   } = useAppState();
 
+  const [eventQuery, setEventQuery] = useState<TableQuery>({
+    search: "",
+    filters: {},
+    sort: null,
+    page: 1,
+    pageSize: 25,
+  });
+  const eventRows = events
+    .map((event, index) => ({ row: event as Record<string, unknown>, index }))
+    .filter((item) =>
+      JSON.stringify(item.row).toLowerCase().includes(eventQuery.search.toLowerCase())
+    );
+
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!actor?.isSystemAdmin) {
     return <NotAuthorized />;
@@ -1043,16 +1083,16 @@ export function EventsRoute(): JSX.Element {
 
   return (
     <section className={stylex(styles.panel)}>
-      <h2>Events Viewer</h2>
+      <WorkspaceHeader label="Operations" title="Events Viewer" level={1} />
       <div className={stylex(styles.actions)}>
-        <button type="button" onClick={refreshEvents} disabled={eventsLoading}>
+        <Button type="button" onPress={refreshEvents} isDisabled={eventsLoading}>
           {eventsLoading ? "Refreshing..." : "Refresh"}
-        </button>
+        </Button>
         {eventsState.url && <span className={stylex(styles.urlHint)}>{eventsState.url}</span>}
       </div>
 
       <div className={stylex(styles.results)}>
-        {eventsState.error && <div className={stylex(styles.error)}>{eventsState.error}</div>}
+        {eventsState.error && <Status tone="danger">{eventsState.error}</Status>}
 
         {eventsState.status !== undefined && (
           <div className={stylex(styles.meta)}>
@@ -1065,106 +1105,110 @@ export function EventsRoute(): JSX.Element {
           </div>
         )}
 
-        <div className={stylex(styles.tableWrap)}>
-          <table>
-            <thead>
-              <tr>
-                <th>source</th>
-                <th>type</th>
-                <th>external_id</th>
-                <th>received_at</th>
-                <th>processed_at</th>
-                <th>process_error</th>
-              </tr>
-            </thead>
-            <tbody>
-              {events.length === 0 && (
-                <tr>
-                  <td colSpan={6} className={stylex(styles.empty)}>
-                    No events loaded yet.
-                  </td>
-                </tr>
-              )}
-              {events.map((event, index) => {
-                const row = event as Record<string, unknown>;
-                const isExpanded = expandedRowIndex === index;
-                return (
-                  <tr
-                    key={index}
-                    className={stylex(isExpanded && styles.highlight)}
-                    onClick={() => setExpandedRowIndex(isExpanded ? null : index)}
-                  >
-                    <td>{String(row.source ?? "")}</td>
-                    <td>{String(row.type ?? "")}</td>
-                    <td>{String(row.external_id ?? row.externalId ?? "")}</td>
-                    <td>{String(row.received_at ?? row.receivedAt ?? "")}</td>
-                    <td>{String(row.processed_at ?? row.processedAt ?? "")}</td>
-                    <td>{String(row.process_error ?? row.processError ?? "")}</td>
-                  </tr>
-                );
-              })}
-            </tbody>
-          </table>
-        </div>
+        <Panel title="Event history">
+          <DataTable
+            label="Events"
+            columns={[
+              {
+                id: "source",
+                label: "Source",
+                kind: "text",
+                value: (item) => String(item.row.source ?? ""),
+              },
+              {
+                id: "type",
+                label: "Type",
+                kind: "text",
+                value: (item) => String(item.row.type ?? ""),
+              },
+              {
+                id: "external_id",
+                label: "External ID",
+                kind: "text",
+                value: (item) => String(item.row.external_id ?? item.row.externalId ?? ""),
+              },
+              {
+                id: "received_at",
+                label: "Received",
+                kind: "text",
+                value: (item) => String(item.row.received_at ?? item.row.receivedAt ?? ""),
+              },
+              {
+                id: "processed_at",
+                label: "Processed",
+                kind: "text",
+                value: (item) => String(item.row.processed_at ?? item.row.processedAt ?? ""),
+              },
+              {
+                id: "process_error",
+                label: "Error",
+                kind: "text",
+                value: (item) => String(item.row.process_error ?? item.row.processError ?? ""),
+              },
+            ]}
+            query={eventQuery}
+            onQueryChange={setEventQuery}
+            page={{
+              items: eventRows.slice(
+                (eventQuery.page - 1) * eventQuery.pageSize,
+                eventQuery.page * eventQuery.pageSize
+              ),
+              total: eventRows.length,
+              query: eventQuery,
+            }}
+            getRowId={(item) => String(item.index)}
+            getRowLabel={(item) => String(item.row.type ?? `Event ${item.index + 1}`)}
+            onOpenRow={(item) =>
+              setExpandedRowIndex(expandedRowIndex === item.index ? null : item.index)
+            }
+            loading={eventsLoading}
+            error={eventsState.error}
+            onRetry={refreshEvents}
+          />
+        </Panel>
 
         {expandedRowIndex !== null && events[expandedRowIndex] !== undefined && (
-          <div className={stylex(styles.jsonBlock)}>
-            <div className={stylex(styles.jsonHeader)}>
-              <strong>Event Details</strong>
-            </div>
+          <Panel title="Event Details">
             <JsonView data={events[expandedRowIndex]} />
-          </div>
+          </Panel>
         )}
       </div>
 
       <div className={stylex(styles.divider)} />
 
-      <div className={stylex(styles.panelSub)}>
-        <h3>POST /events/test</h3>
+      <Panel title="POST /events/test">
         <div className={stylex(styles.formGrid)}>
-          <label>
-            Source
-            <input
-              type="text"
-              value={testSource}
-              onChange={(event) => setTestSource(event.target.value)}
-            />
-          </label>
-          <label>
-            Type
-            <input
-              type="text"
-              value={testType}
-              onChange={(event) => setTestType(event.target.value)}
-            />
-          </label>
-          <label>
-            External ID
-            <input
-              type="text"
-              value={testExternalId}
-              onChange={(event) => setTestExternalId(event.target.value)}
-            />
-          </label>
-        </div>
-
-        <label className={stylex(styles.fullWidth)}>
-          Payload JSON
-          <textarea
+          <TextInput
+            label="Source"
+            value={testSource}
+            onChange={(event) => setTestSource(event.target.value)}
+          />
+          <TextInput
+            label="Type"
+            value={testType}
+            onChange={(event) => setTestType(event.target.value)}
+          />
+          <TextInput
+            label="External ID"
+            value={testExternalId}
+            onChange={(event) => setTestExternalId(event.target.value)}
+          />
+          <TextArea
+            label="Payload JSON"
             rows={6}
             value={testPayload}
             onChange={(event) => setTestPayload(event.target.value)}
           />
-        </label>
+        </div>
 
         <div className={stylex(styles.actions)}>
-          <button type="button" onClick={runEventsTest} disabled={testLoading}>
+          <Button type="button" onPress={runEventsTest} isDisabled={testLoading}>
             {testLoading ? "Sending..." : "Send Test Event"}
-          </button>
+          </Button>
           {testState.url && <span className={stylex(styles.urlHint)}>{testState.url}</span>}
         </div>
 
-        {testState.error && <div className={stylex(styles.error)}>{testState.error}</div>}
+        {testState.error && <Status tone="danger">{testState.error}</Status>}
 
         {testState.status !== undefined && (
           <div className={stylex(styles.meta)}>
@@ -1182,30 +1226,24 @@ export function EventsRoute(): JSX.Element {
             <div>
               <strong>idempotencyKey:</strong> {idempotencyKey}
             </div>
-            <button type="button" onClick={() => copyToClipboard("idempotencyKey", idempotencyKey)}>
+            <Button type="button" onPress={() => copyToClipboard("idempotencyKey", idempotencyKey)}>
               Copy idempotencyKey
-            </button>
+            </Button>
           </div>
         )}
 
         {testState.data !== undefined && (
-          <div className={stylex(styles.jsonBlock)}>
-            <div className={stylex(styles.jsonHeader)}>
-              <strong>Response</strong>
-            </div>
+          <Panel title="Response">
             <JsonView data={testState.data} />
-          </div>
+          </Panel>
         )}
 
         {testState.data === undefined && testState.text && (
-          <div className={stylex(styles.jsonBlock)}>
-            <div className={stylex(styles.jsonHeader)}>
-              <strong>Response Text</strong>
-            </div>
+          <Panel title="Response Text">
             <pre>{testState.text}</pre>
-          </div>
+          </Panel>
         )}
-      </div>
+      </Panel>
     </section>
   );
 }
@@ -1213,7 +1251,11 @@ export function EventsRoute(): JSX.Element {
 export function DemoRoute(): JSX.Element {
   const { actor, actorLoading } = useAppState();
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!actor?.isSystemAdmin) {
     return <NotAuthorized />;
@@ -1235,7 +1277,11 @@ export function TemplatesRoute(): JSX.Element {
     (selectedWorkspaceId && actor?.workspaceAdminIds.includes(selectedWorkspaceId))
   );
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!isWorkspaceAdmin) {
     return <NotAuthorized />;
@@ -1243,7 +1289,6 @@ export function TemplatesRoute(): JSX.Element {
 
   return (
     <section className={stylex(styles.panel)}>
-      <h2>Templates</h2>
       {selectedWorkspaceId && (
         <InquirySettings key={selectedWorkspaceId} workspace={selectedWorkspaceId} />
       )}
@@ -1270,7 +1315,12 @@ export function CustomersRoute(): JSX.Element {
     actor?.isSystemAdmin ||
     (selectedWorkspaceId && actor?.workspaceIds.includes(selectedWorkspaceId))
   );
-  if (actorLoading) return <section className={stylex(styles.panel)}>Loading...</section>;
+  if (actorLoading)
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   if (!isWorkspaceMember) return <NotAuthorized />;
   return (
     <>
@@ -1335,7 +1385,11 @@ export function ProjectsRoute(): JSX.Element {
   );
 
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!isWorkspaceMember) {
     return <NotAuthorized />;
@@ -1358,7 +1412,11 @@ export function TasksRoute(): JSX.Element {
     (selectedWorkspaceId && actor?.workspaceIds.includes(selectedWorkspaceId))
   );
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!isWorkspaceMember) {
     return <NotAuthorized />;
@@ -1374,7 +1432,11 @@ export function IntegrationsRoute(): JSX.Element {
     (selectedWorkspaceId && actor?.workspaceAdminIds.includes(selectedWorkspaceId))
   );
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!isWorkspaceAdmin) {
     return <NotAuthorized />;
@@ -1395,7 +1457,11 @@ export function IngestRoute(): JSX.Element {
     (selectedWorkspaceId && actor?.workspaceAdminIds.includes(selectedWorkspaceId))
   );
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!isWorkspaceAdmin) {
     return <NotAuthorized />;
@@ -1406,7 +1472,11 @@ export function IngestRoute(): JSX.Element {
 export function WorkspacesRoute(): JSX.Element {
   const { selectedWorkspaceId, setSelectedWorkspaceId, actor, actorLoading } = useAppState();
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!actor?.isSystemAdmin) {
     return <NotAuthorized />;
@@ -1426,7 +1496,11 @@ export function UsersRoute(): JSX.Element {
     (selectedWorkspaceId && actor?.workspaceAdminIds.includes(selectedWorkspaceId))
   );
   if (actorLoading) {
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   }
   if (!isWorkspaceAdmin) {
     return <NotAuthorized />;
@@ -1442,7 +1516,7 @@ export function UsersRoute(): JSX.Element {
 function NotAuthorized(): JSX.Element {
   return (
     <section className={stylex(styles.panel)}>
-      <h2>Not authorized</h2>
+      <WorkspaceHeader label="Access" title="Not authorized" level={1} />
       <p className={stylex(styles.metaText)}>Ask an admin for access to this section.</p>
     </section>
   );
@@ -1451,7 +1525,11 @@ function NotAuthorized(): JSX.Element {
 export function ConfiguratorRoute(): JSX.Element {
   const { actor, actorLoading, chosenReportingWorkspace, workspaceLoading } = useAppState();
   if (actorLoading || workspaceLoading)
-    return <section className={stylex(styles.panel)}>Loading...</section>;
+    return (
+      <section className={stylex(styles.panel)}>
+        <Status>Loading…</Status>
+      </section>
+    );
   if (!actor || !chosenReportingWorkspace) return <NotAuthorized />;
   const canViewCostReport =
     actor.isSystemAdmin || actor.workspaceAdminIds.includes(chosenReportingWorkspace);

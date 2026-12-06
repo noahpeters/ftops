@@ -1,6 +1,6 @@
 import type { ReactNode } from "react";
 import stylex from "~/lib/stylex";
-import { colors, spacing } from "../theme/tokens.stylex";
+import { color, space as spacing } from "@from-trees/ui/tokens.stylex";
 
 const styles = stylex.create({
   article: {
@@ -13,7 +13,7 @@ const styles = stylex.create({
   metadata: {
     marginTop: 0,
     marginBottom: spacing.xl,
-    color: colors.textMuted,
+    color: color.muted,
   },
   body: {
     display: "flex",
@@ -25,7 +25,7 @@ const styles = stylex.create({
   },
   publisher: {
     marginTop: spacing.xl,
-    color: colors.textMuted,
+    color: color.muted,
   },
 });
 

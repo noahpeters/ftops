@@ -1,0 +1,518 @@
+[
+  {
+    "path": "/",
+    "state": "index redirects to projects",
+    "passed": true
+  },
+  {
+    "path": "/customers",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": [
+      {
+        "id": "label-content-name-mismatch",
+        "impact": "serious",
+        "nodes": [
+          {
+            "target": [
+              "#react-aria4170865653-\\:ra\\:"
+            ],
+            "summary": "Fix any of the following:\n  Text inside the element is not included in the accessible name",
+            "html": "<button class=\"x9f619 x1ghz6dp x6me...\" data-rac=\"\" type=\"button\" tabindex=\"0\" data-react-aria-pres...=\"true\" aria-label=\"Status filter\" id=\"react-aria4170865653...\">"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/customers",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": [
+      {
+        "id": "label-content-name-mismatch",
+        "impact": "serious",
+        "nodes": [
+          {
+            "target": [
+              "#react-aria7230645724-\\:ra\\:"
+            ],
+            "summary": "Fix any of the following:\n  Text inside the element is not included in the accessible name",
+            "html": "<button class=\"x9f619 x1ghz6dp x6me...\" data-rac=\"\" type=\"button\" tabindex=\"0\" data-react-aria-pres...=\"true\" aria-label=\"Status filter\" id=\"react-aria7230645724...\">"
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "path": "/customers/c1",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/customers/c1",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/projects",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/projects",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/projects/p1",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/projects/p1",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/tasks",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/tasks",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/tasks/kanban",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/tasks/kanban",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/templates",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/templates",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/templates/audit",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/templates/audit",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/integrations",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/integrations",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/integrations/i1/analytics",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/integrations/i1/analytics",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/analytics",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/analytics",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/configurator",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/configurator",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/ingest",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/ingest",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/users",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/users",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/workspaces",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/workspaces",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/plan-preview",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/plan-preview",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/plan-preview/manual%3A%2F%2Faudit",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/plan-preview/manual%3A%2F%2Faudit",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/events",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/events",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/demo",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/demo",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/missing",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/missing",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/legal/privacy",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/legal/privacy",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/legal/eula",
+    "width": 1440,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/legal/eula",
+    "width": 390,
+    "httpStatus": 200,
+    "errors": [],
+    "overflow": false,
+    "violations": []
+  },
+  {
+    "path": "/configurator",
+    "state": "design dialog opens",
+    "passed": true
+  },
+  {
+    "path": "/templates",
+    "state": "New template",
+    "violations": []
+  },
+  {
+    "path": "/templates",
+    "state": "Escape restores trigger focus",
+    "passed": true
+  },
+  {
+    "path": "/tasks",
+    "state": "Audit task",
+    "violations": []
+  },
+  {
+    "path": "/tasks",
+    "state": "Escape restores trigger focus",
+    "passed": true
+  },
+  {
+    "path": "/workspaces",
+    "state": "Edit workspace",
+    "violations": []
+  },
+  {
+    "path": "/workspaces",
+    "state": "Delete workspace",
+    "violations": []
+  },
+  {
+    "path": "/users",
+    "state": "name blur sends PATCH",
+    "passed": true
+  },
+  {
+    "path": "/events",
+    "state": "keyboard row opens original event details",
+    "passed": true
+  },
+  {
+    "path": "/demo",
+    "state": "Send Once posts event payload",
+    "passed": true
+  },
+  {
+    "path": "/projects/p1",
+    "state": "status PATCH",
+    "passed": true
+  },
+  {
+    "path": "/ingest",
+    "state": "confirmed replay POST",
+    "passed": true
+  },
+  {
+    "path": "/users",
+    "state": "required fields reject empty submission",
+    "passed": true
+  },
+  {
+    "path": "/projects",
+    "state": "loading disables refresh",
+    "passed": true
+  },
+  {
+    "path": "/projects",
+    "state": "empty shared table",
+    "passed": true
+  },
+  {
+    "path": "/templates",
+    "state": "empty shared table",
+    "passed": true
+  },
+  {
+    "path": "/projects",
+    "state": "error",
+    "text": "ftops\nAudit workspace\nLog out\nSERVER TIME2026-12-06T02:59:03.894Z\n\nNavigation\n\nOPERATIONS\nCustomers\nProjects\nTasks\nWebsite analytics\nConfigurator\nADMINISTRATION\nTemplates\nIntegrations\nIngest\nUsers\nSYSTEM\nPlan Preview\nEvents Viewer\nDemo\nWorkspaces\nProjects\nProject directory\nRefresh\nUnable to load results\n{\"error\":\"Audit failure\"} Retry\nProject\tStatus\tUpdated\tActions\n\nResults unavailable.\nRows per page\n10\n25\n50\n100\n1\nProject details\n\nSelect a project.",
+    "passed": true
+  },
+  {
+    "path": "/templates",
+    "state": "error",
+    "text": "Application Error\nTypeError: _e.slice is not a function\n    at Kp (http://127.0.0.1:5194/assets/integration-analytics-DjNt4TMb.js:5:6686)\n    at Du (http://127.0.0.1:5194/assets/index-Igz39ioJ.js:6:16972)\n    at Hu (http://127.0.0.1:5194/assets/index-Igz39ioJ.js:8:3154)\n    at sa (http://127.0.0.1:5194/assets/index-Igz39ioJ.js:8:44850)\n    at la (http://127.0.0.1:5194/assets/index-Igz39ioJ.js:8:39783)\n    at tc (http://127.0.0.1:5194/assets/index-Igz39ioJ.js:8:39714)\n    at ml (http://127.0.0.1:5194/assets/index-Igz39ioJ.js:8:39572)\n    at li (http://127.0.0.1:5194/assets/index-Igz39ioJ.js:8:35956)\n    at ea (http://127.0.0.1:5194/assets/index-Igz39ioJ.js:8:34909)\n    at on (http://127.0.0.1:5194/assets/index-Igz39ioJ.js:1:1754)",
+    "passed": true
+  },
+  {
+    "path": "/configurator",
+    "state": "error",
+    "text": "ftops\nAudit workspace\nLog out\nSERVER TIME2026-12-06T02:59:05.152Z\n\nNavigation\n\nOPERATIONS\nCustomers\nProjects\nTasks\nWebsite analytics\nConfigurator\nADMINISTRATION\nTemplates\nIntegrations\nIngest\nUsers\nSYSTEM\nPlan Preview\nEvents Viewer\nDemo\nWorkspaces\nCabinet configurator\nSee what people are designing—and what brings them here.\nPeriod\nLast 7 days\nLast 30 days\nLast 90 days\nRefresh\nReport unavailable\nThe configurator report couldn’t be loaded. Please try again.\nTry again",
+    "passed": true
+  },
+  {
+    "path": "/ingest",
+    "state": "error",
+    "text": "ftops\nAudit workspace\nLog out\nSERVER TIME2026-12-06T02:59:05.769Z\n\nNavigation\n\nOPERATIONS\nCustomers\nProjects\nTasks\nWebsite analytics\nConfigurator\nADMINISTRATION\nTemplates\nIntegrations\nIngest\nUsers\nSYSTEM\nPlan Preview\nEvents Viewer\nDemo\nWorkspaces\nIngest\nRefresh\nEmail processing\nWebhook requests\nFilters\nEmail status\nNeeds attention\nall\nfailed\nneeds match\nready\napplied\ndismissed\nWorkspace\nAudit workspace\nEmail processing\nUnable to load results\n{\"error\":\"Audit failure\"} Retry\nReceived\tStatus\tSender\tCustomer\tSubject\tMessages\tNotes applied / total\tAttachments\tFailure reason\tActions\n\nResults unavailable.\nRows per page\n10\n25\n50\n100\n1\nEmail processing detail\nSelect an email to inspect its processing details.",
+    "passed": true
+  },
+  {
+    "path": "/users",
+    "state": "error",
+    "text": "ftops\nAudit workspace\nLog out\nSERVER TIME2026-12-06T02:59:06.402Z\n\nNavigation\n\nOPERATIONS\nCustomers\nProjects\nTasks\nWebsite analytics\nConfigurator\nADMINISTRATION\nTemplates\nIntegrations\nIngest\nUsers\nSYSTEM\nPlan Preview\nEvents Viewer\nDemo\nWorkspaces\nUsers\nWorkspace: w1\nRefresh\n{\"error\":\"Audit failure\"}\nAdd user\nName\nEmail\nWorkspace admin\nSystem admin\nAdd user\nWorkspace users",
+    "passed": true
+  },
+  {
+    "path": "/workspaces",
+    "state": "error",
+    "text": "ftops\nWorkspace\nLog out\nSERVER TIME2026-12-06T02:59:07.010Z\n\nNavigation\n\nOPERATIONS\nCustomers\nProjects\nTasks\nADMINISTRATION\nTemplates\nIntegrations\nIngest\nUsers\nSYSTEM\nPlan Preview\nEvents Viewer\nDemo\nWorkspaces\nWorkspaces\nCreate workspace\nSlug\n3–40 lowercase letters, digits or hyphens.\nName\nCreate\nExisting workspaces\nRefresh\nUnable to load results\n{\"error\":\"Audit failure\"} Retry\nSlug\tName\tCreated\tUpdated\tActions\n\nResults unavailable.\nRows per page\n10\n25\n50\n100\n1",
+    "passed": true
+  },
+  {
+    "path": "/users",
+    "state": "non-admin access denied",
+    "passed": true
+  },
+  {
+    "path": "/workspaces",
+    "state": "non-admin access denied",
+    "passed": true
+  },
+  {
+    "path": "/ingest",
+    "state": "non-admin access denied",
+    "passed": true
+  }
+]

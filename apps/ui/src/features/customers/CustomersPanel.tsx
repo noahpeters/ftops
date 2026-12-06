@@ -26,6 +26,7 @@ import {
   Switch,
   TextArea,
   TextInput,
+  WorkspaceHeader,
   tablePageSizes,
   type TableQuery,
 } from "@from-trees/ui";
@@ -897,8 +898,7 @@ export function CustomersPanel({
   }
   return (
     <section className={stylex(styles.panel)}>
-      <div className={stylex(styles.titleRow)}>
-        <h2>Customers</h2>
+      <WorkspaceHeader label="Operations" title="Customers" level={1}>
         <div className={stylex(styles.directoryActions)}>
           <Button
             icon="add"
@@ -913,7 +913,7 @@ export function CustomersPanel({
             Create customer
           </Button>
         </div>
-      </div>
+      </WorkspaceHeader>
       {creatingCustomer && (
         <SidePanel
           title="Create customer"

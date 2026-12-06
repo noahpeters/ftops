@@ -1,11 +1,11 @@
 import stylex from "~/lib/stylex";
-import { colors } from "../theme/tokens.stylex";
+import { color } from "@from-trees/ui/tokens.stylex";
 import { useEffect, useState } from "react";
 
 const styles = stylex.create({
   banner: {
-    backgroundColor: colors.accent,
-    color: colors.surface,
+    backgroundColor: color.accent,
+    color: color.surface,
     padding: "12px 16px",
     fontSize: "12px",
     letterSpacing: "0.08em",

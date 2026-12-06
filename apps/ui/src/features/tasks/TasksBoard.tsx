@@ -1,8 +1,9 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { Badge, Button, Panel, Select, Status, WorkspaceHeader } from "@from-trees/ui";
 import stylex from "~/lib/stylex";
-import { colors, radius, spacing } from "../../theme/tokens.stylex";
+import { color, space } from "@from-trees/ui/tokens.stylex";
 import {
   fetchKanban,
   listWorkspaceUsers,
@@ -33,46 +34,28 @@ const styles = stylex.create({
     flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: spacing.md,
-    marginBottom: spacing.lg,
+    gap: space.md,
+    marginBottom: space.lg,
   },
   metaText: {
     fontSize: "14px",
     lineHeight: "1.5",
-    color: colors.textMuted,
+    color: color.muted,
   },
   board: {
     display: "flex",
     flexWrap: "wrap",
-    gap: spacing.lg,
+    gap: space.lg,
     alignItems: "flex-start",
   },
   lane: {
     flex: "1 1 240px",
     minWidth: 0,
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    minHeight: "220px",
-    display: "flex",
-    flexDirection: "column",
-  },
-  laneHeader: {
-    padding: "12px 14px",
-    borderBottom: `1px solid ${colors.border}`,
-    backgroundColor: colors.surfaceAlt,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    fontSize: "14px",
-    lineHeight: "1.5",
-    fontWeight: 600,
   },
   laneBody: {
     display: "flex",
     flexDirection: "column",
-    gap: spacing.sm,
-    padding: "12px",
+    gap: space.sm,
     minHeight: "180px",
   },
   sectionLabel: {
@@ -80,58 +63,24 @@ const styles = stylex.create({
     lineHeight: "1.4",
     textTransform: "uppercase",
     letterSpacing: "0.08em",
-    color: colors.textSubtle,
+    color: color.muted,
   },
-  card: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.sm,
-    padding: "10px 12px",
-    backgroundColor: colors.surface,
-    display: "flex",
-    flexDirection: "column",
-    gap: spacing.xs,
-    cursor: "grab",
-    boxShadow: "0 10px 18px rgba(47, 75, 58, 0.12)",
-  },
+  card: { cursor: "grab", minWidth: 0 },
   cardDragging: {
     opacity: 0.6,
   },
-  cardTitle: {
-    fontSize: "14px",
-    lineHeight: "1.5",
-    fontWeight: 600,
-  },
+
   cardMeta: {
     display: "flex",
     flexWrap: "wrap",
-    gap: spacing.sm,
+    gap: space.sm,
     fontSize: "12px",
     lineHeight: "1.4",
-    color: colors.textMuted,
+    color: color.muted,
   },
-  badgeOverdue: {
-    backgroundColor: colors.errorBg,
-    color: colors.errorText,
-    borderRadius: radius.sm,
-    padding: "2px 6px",
-    fontSize: "11px",
-    fontWeight: 600,
-  },
-  badgeDue: {
-    backgroundColor: colors.infoBg,
-    color: colors.infoText,
-    borderRadius: radius.sm,
-    padding: "2px 6px",
-    fontSize: "11px",
-    fontWeight: 600,
-  },
+
   emptyLane: {
-    color: colors.textSubtle,
-    fontSize: "14px",
-    lineHeight: "1.5",
-  },
-  error: {
-    color: colors.errorText,
+    color: color.muted,
     fontSize: "14px",
     lineHeight: "1.5",
   },
@@ -349,36 +298,36 @@ export function TasksBoard({ workspaceId }: { workspaceId: string | null }): JSX
   return (
     <section className={stylex(styles.panel)}>
       <div className={stylex(styles.header)}>
-        <div>
-          <h2>Tasks</h2>
-          {kanban && (
-            <span className={stylex(styles.metaText)}>
-              Week of {formatDate(kanban.weekStart)} – {formatDate(kanban.weekEnd)}
-            </span>
-          )}
-        </div>
-        <button type="button" onClick={loadKanban} disabled={loading}>
-          {loading ? "Refreshing..." : "Refresh"}
-        </button>
-        <label>
-          Task type{" "}
-          <select
-            aria-label="Task type filter"
-            value={taskType}
-            onChange={(event) => setTaskType(event.target.value as "all" | "customer" | "project")}
-          >
-            <option value="all">All tasks</option>
-            <option value="customer">Customer outreach</option>
-            <option value="project">Project tasks</option>
-          </select>
-        </label>
+        <WorkspaceHeader
+          label="Tasks"
+          title="Tasks"
+          level={1}
+          metadata={
+            kanban
+              ? `Week of ${formatDate(kanban.weekStart)} – ${formatDate(kanban.weekEnd)}`
+              : undefined
+          }
+        >
+          <Button onPress={loadKanban} isDisabled={loading}>
+            {loading ? "Refreshing…" : "Refresh"}
+          </Button>
+        </WorkspaceHeader>
+        <Select
+          label="Task type"
+          value={taskType}
+          onChange={(event) => setTaskType(event.target.value as "all" | "customer" | "project")}
+        >
+          <option value="all">All tasks</option>
+          <option value="customer">Customer outreach</option>
+          <option value="project">Project tasks</option>
+        </Select>
         {taskType !== "all" && (
           <span className={stylex(styles.metaText)}>Show all tasks to reorder them.</span>
         )}
       </div>
 
-      {error && <div className={stylex(styles.error)}>{error}</div>}
-      {loading && !kanban && <p className={stylex(styles.metaText)}>Loading tasks...</p>}
+      {error && <Status tone="danger">{error}</Status>}
+      {loading && !kanban && <Status>Loading tasks…</Status>}
 
       {kanban && (
         <div className={stylex(styles.board)}>
@@ -391,92 +340,100 @@ export function TasksBoard({ workspaceId }: { workspaceId: string | null }): JSX
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => void handleDrop(lane.key, tasks.length)}
               >
-                <div className={stylex(styles.laneHeader)}>
-                  <span>{lane.label}</span>
-                  <span>{tasks.length}</span>
-                </div>
-                <div className={stylex(styles.laneBody)}>
-                  {lane.key === "scheduled" ? (
-                    <>
-                      <div className={stylex(styles.sectionLabel)}>Overdue</div>
-                      {scheduledGroups.overdue.length === 0 && (
-                        <span className={stylex(styles.emptyLane)}>No overdue tasks.</span>
-                      )}
-                      {scheduledGroups.overdue.map((task) => (
-                        <TaskCard
-                          key={task.id}
-                          task={task}
-                          dragging={dragState?.taskId === task.id}
-                          onDragStart={() => setDragState({ taskId: task.id, fromLane: lane.key })}
-                          onDragEnd={() => setDragState(null)}
-                          onDrop={(index) => void handleDrop(lane.key, index)}
-                          onClick={() => setActiveTaskId(task.id)}
-                          badge="overdue"
-                          index={scheduledIndex.get(task.id) ?? 0}
-                          users={userLookup}
-                          projects={projectLookup}
-                        />
-                      ))}
-                      <div className={stylex(styles.sectionLabel)}>Due this week</div>
-                      {scheduledGroups.due.length === 0 && (
-                        <span className={stylex(styles.emptyLane)}>No tasks due this week.</span>
-                      )}
-                      {scheduledGroups.due.map((task) => (
-                        <TaskCard
-                          key={task.id}
-                          task={task}
-                          dragging={dragState?.taskId === task.id}
-                          onDragStart={() => setDragState({ taskId: task.id, fromLane: lane.key })}
-                          onDragEnd={() => setDragState(null)}
-                          onDrop={(index) => void handleDrop(lane.key, index)}
-                          onClick={() => setActiveTaskId(task.id)}
-                          badge="due"
-                          index={scheduledIndex.get(task.id) ?? 0}
-                          users={userLookup}
-                          projects={projectLookup}
-                        />
-                      ))}
-                      <div className={stylex(styles.sectionLabel)}>Scheduled</div>
-                      {scheduledGroups.rest.length === 0 && (
-                        <span className={stylex(styles.emptyLane)}>No other scheduled tasks.</span>
-                      )}
-                      {scheduledGroups.rest.map((task) => (
-                        <TaskCard
-                          key={task.id}
-                          task={task}
-                          dragging={dragState?.taskId === task.id}
-                          onDragStart={() => setDragState({ taskId: task.id, fromLane: lane.key })}
-                          onDragEnd={() => setDragState(null)}
-                          onDrop={(index) => void handleDrop(lane.key, index)}
-                          onClick={() => setActiveTaskId(task.id)}
-                          index={scheduledIndex.get(task.id) ?? 0}
-                          users={userLookup}
-                          projects={projectLookup}
-                        />
-                      ))}
-                    </>
-                  ) : (
-                    <>
-                      {tasks.length === 0 && (
-                        <span className={stylex(styles.emptyLane)}>No tasks.</span>
-                      )}
-                      {tasks.map((task, index) => (
-                        <TaskCard
-                          key={task.id}
-                          task={task}
-                          dragging={dragState?.taskId === task.id}
-                          onDragStart={() => setDragState({ taskId: task.id, fromLane: lane.key })}
-                          onDragEnd={() => setDragState(null)}
-                          onDrop={(dropIndex) => void handleDrop(lane.key, dropIndex)}
-                          onClick={() => setActiveTaskId(task.id)}
-                          index={index}
-                          users={userLookup}
-                          projects={projectLookup}
-                        />
-                      ))}
-                    </>
-                  )}
-                </div>
+                <Panel title={lane.label} actions={<Badge>{tasks.length}</Badge>}>
+                  <div className={stylex(styles.laneBody)}>
+                    {lane.key === "scheduled" ? (
+                      <>
+                        <div className={stylex(styles.sectionLabel)}>Overdue</div>
+                        {scheduledGroups.overdue.length === 0 && (
+                          <span className={stylex(styles.emptyLane)}>No overdue tasks.</span>
+                        )}
+                        {scheduledGroups.overdue.map((task) => (
+                          <TaskCard
+                            key={task.id}
+                            task={task}
+                            dragging={dragState?.taskId === task.id}
+                            onDragStart={() =>
+                              setDragState({ taskId: task.id, fromLane: lane.key })
+                            }
+                            onDragEnd={() => setDragState(null)}
+                            onDrop={(index) => void handleDrop(lane.key, index)}
+                            onClick={() => setActiveTaskId(task.id)}
+                            badge="overdue"
+                            index={scheduledIndex.get(task.id) ?? 0}
+                            users={userLookup}
+                            projects={projectLookup}
+                          />
+                        ))}
+                        <div className={stylex(styles.sectionLabel)}>Due this week</div>
+                        {scheduledGroups.due.length === 0 && (
+                          <span className={stylex(styles.emptyLane)}>No tasks due this week.</span>
+                        )}
+                        {scheduledGroups.due.map((task) => (
+                          <TaskCard
+                            key={task.id}
+                            task={task}
+                            dragging={dragState?.taskId === task.id}
+                            onDragStart={() =>
+                              setDragState({ taskId: task.id, fromLane: lane.key })
+                            }
+                            onDragEnd={() => setDragState(null)}
+                            onDrop={(index) => void handleDrop(lane.key, index)}
+                            onClick={() => setActiveTaskId(task.id)}
+                            badge="due"
+                            index={scheduledIndex.get(task.id) ?? 0}
+                            users={userLookup}
+                            projects={projectLookup}
+                          />
+                        ))}
+                        <div className={stylex(styles.sectionLabel)}>Scheduled</div>
+                        {scheduledGroups.rest.length === 0 && (
+                          <span className={stylex(styles.emptyLane)}>
+                            No other scheduled tasks.
+                          </span>
+                        )}
+                        {scheduledGroups.rest.map((task) => (
+                          <TaskCard
+                            key={task.id}
+                            task={task}
+                            dragging={dragState?.taskId === task.id}
+                            onDragStart={() =>
+                              setDragState({ taskId: task.id, fromLane: lane.key })
+                            }
+                            onDragEnd={() => setDragState(null)}
+                            onDrop={(index) => void handleDrop(lane.key, index)}
+                            onClick={() => setActiveTaskId(task.id)}
+                            index={scheduledIndex.get(task.id) ?? 0}
+                            users={userLookup}
+                            projects={projectLookup}
+                          />
+                        ))}
+                      </>
+                    ) : (
+                      <>
+                        {tasks.length === 0 && (
+                          <span className={stylex(styles.emptyLane)}>No tasks.</span>
+                        )}
+                        {tasks.map((task, index) => (
+                          <TaskCard
+                            key={task.id}
+                            task={task}
+                            dragging={dragState?.taskId === task.id}
+                            onDragStart={() =>
+                              setDragState({ taskId: task.id, fromLane: lane.key })
+                            }
+                            onDragEnd={() => setDragState(null)}
+                            onDrop={(dropIndex) => void handleDrop(lane.key, dropIndex)}
+                            onClick={() => setActiveTaskId(task.id)}
+                            index={index}
+                            users={userLookup}
+                            projects={projectLookup}
+                          />
+                        ))}
+                      </>
+                    )}
+                  </div>
+                </Panel>
               </div>
             );
           })}
@@ -538,20 +495,24 @@ function TaskCard({
       }}
       onClick={onClick}
     >
-      <div className={stylex(styles.cardTitle)}>{task.title}</div>
-      <div className={stylex(styles.cardMeta)}>
-        <span>{formatDueDate(task.due_at)}</span>
-        {badge === "overdue" && <span className={stylex(styles.badgeOverdue)}>Overdue</span>}
-        {badge === "due" && <span className={stylex(styles.badgeDue)}>Due this week</span>}
-        <span>Assigned: {assignedLabel}</span>
-        {task.customer_id && (
-          <span>Customer: {task.customer_display_name ?? task.customer_id}</span>
-        )}
-        <span>Project: {projectLabel ?? "None"}</span>
-        <span>Template: {task.template_id ?? task.template_key}</span>
-        <span>Notes: {task.notes_count ?? 0}</span>
-        <span>Files: {task.attachments_count ?? 0}</span>
-      </div>
+      <Panel title={task.title}>
+        <Button onPress={onClick} aria-label={`Open task ${task.title}`}>
+          Open task
+        </Button>
+        <div className={stylex(styles.cardMeta)}>
+          <span>{formatDueDate(task.due_at)}</span>
+          {badge === "overdue" && <Badge tone="danger">Overdue</Badge>}
+          {badge === "due" && <Badge tone="warning">Due this week</Badge>}
+          <span>Assigned: {assignedLabel}</span>
+          {task.customer_id && (
+            <span>Customer: {task.customer_display_name ?? task.customer_id}</span>
+          )}
+          <span>Project: {projectLabel ?? "None"}</span>
+          <span>Template: {task.template_id ?? task.template_key}</span>
+          <span>Notes: {task.notes_count ?? 0}</span>
+          <span>Files: {task.attachments_count ?? 0}</span>
+        </div>
+      </Panel>
     </div>
   );
 }

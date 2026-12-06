@@ -184,7 +184,7 @@ function Breakdown({
       }
     >
       <DataTable
-        label="acquisition breakdown"
+        label="Acquisition records"
         columns={columns}
         query={query}
         onQueryChange={setQuery}

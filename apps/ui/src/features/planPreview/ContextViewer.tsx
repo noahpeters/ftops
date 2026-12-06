@@ -1,18 +1,19 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import { Badge, Button, Panel, Status, Switch, TextInput } from "@from-trees/ui";
 import stylex from "~/lib/stylex";
-import { colors, radius } from "../../theme/tokens.stylex";
+import { color, metrics } from "@from-trees/ui/tokens.stylex";
 
 const styles = stylex.create({
   panel: {
     display: "flex",
     flexDirection: "column",
     gap: "16px",
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
+    border: `1px solid ${color.border}`,
+    borderRadius: metrics.radius,
     padding: "16px",
-    backgroundColor: colors.surface,
+    backgroundColor: color.surface,
   },
   panelHeader: {
     display: "flex",
@@ -42,25 +43,25 @@ const styles = stylex.create({
     flexWrap: "wrap",
   },
   secondaryButton: {
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
+    border: `1px solid ${color.border}`,
+    backgroundColor: color.surface,
+    color: color.ink,
     padding: "6px 10px",
-    borderRadius: radius.sm,
+    borderRadius: metrics.radius,
     cursor: "pointer",
   },
   muted: {
-    color: colors.textSubtle,
+    color: color.muted,
   },
   card: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
+    border: `1px solid ${color.border}`,
+    borderRadius: metrics.radius,
     padding: "12px",
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: color.subtle,
   },
   cardSelected: {
-    borderColor: colors.accent,
-    backgroundColor: colors.neutralBg,
+    borderColor: color.accent,
+    backgroundColor: color.subtle,
   },
   summary: {
     display: "flex",
@@ -75,20 +76,20 @@ const styles = stylex.create({
     fontSize: "11px",
     textTransform: "uppercase",
     letterSpacing: "0.06em",
-    backgroundColor: colors.neutralBg,
-    color: colors.neutralText,
+    backgroundColor: color.subtle,
+    color: color.muted,
   },
   badgeProject: {
-    backgroundColor: colors.infoBg,
-    color: colors.infoText,
+    backgroundColor: color.subtle,
+    color: color.ink,
   },
   badgeShared: {
-    backgroundColor: colors.successBg,
-    color: colors.successText,
+    backgroundColor: color.successSurface,
+    color: color.success,
   },
   badgeDeliverable: {
-    backgroundColor: colors.errorBg,
-    color: colors.errorText,
+    backgroundColor: color.dangerSurface,
+    color: color.danger,
   },
   key: {
     fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
@@ -99,7 +100,7 @@ const styles = stylex.create({
   },
   metaInline: {
     fontSize: "12px",
-    color: colors.textSubtle,
+    color: color.muted,
   },
   body: {
     marginTop: "8px",
@@ -111,7 +112,7 @@ const styles = stylex.create({
     display: "grid",
     gap: "6px",
     fontSize: "12px",
-    color: colors.textMuted,
+    color: color.muted,
   },
   list: {
     display: "flex",
@@ -119,13 +120,13 @@ const styles = stylex.create({
     gap: "4px",
   },
   error: {
-    color: colors.errorText,
+    color: color.danger,
   },
   json: {
-    backgroundColor: colors.surfaceStrong,
-    color: colors.text,
+    backgroundColor: color.subtle,
+    color: color.ink,
     padding: "10px",
-    borderRadius: radius.sm,
+    borderRadius: metrics.radius,
     fontSize: "11px",
     overflowX: "auto",
   },
@@ -139,11 +140,11 @@ const styles = stylex.create({
     fontWeight: 600,
   },
   matchKey: {
-    color: colors.textMuted,
+    color: color.muted,
     marginLeft: "6px",
   },
   matchMeta: {
-    color: colors.textSubtle,
+    color: color.muted,
     marginLeft: "6px",
   },
 });
@@ -269,27 +270,16 @@ export function ContextViewer({ data }: ContextViewerProps): JSX.Element | null 
   }
 
   return (
-    <div className={stylex(styles.panel)}>
-      <div className={stylex(styles.panelHeader)}>
-        <div>
-          <h3>Contexts</h3>
-          <p>Derived contexts and rule matches for this record.</p>
-        </div>
-        <label className={stylex(styles.checkbox)}>
-          <input
-            type="checkbox"
-            checked={showRuleIds}
-            onChange={(event) => setShowRuleIds(event.target.checked)}
-          />
-          Show rule IDs
-        </label>
-      </div>
-
+    <Panel
+      title="Contexts"
+      actions={<Switch label="Show rule IDs" selected={showRuleIds} onChange={setShowRuleIds} />}
+    >
+      <p>Derived contexts and rule matches for this record.</p>
       <div className={stylex(styles.section)}>
-        <h4>Project</h4>
+        <h3>Project</h3>
         <details className={stylex(styles.card)} open>
           <summary className={stylex(styles.summary)}>
-            <span className={stylex(styles.badge, styles.badgeProject)}>Project</span>
+            <Badge>Project</Badge>
             <span className={stylex(styles.key)}>{shorten(contexts.project.key)}</span>
             {contexts.project.customer_display && (
               <span className={stylex(styles.title)}>{contexts.project.customer_display}</span>
@@ -321,12 +311,12 @@ export function ContextViewer({ data }: ContextViewerProps): JSX.Element | null 
       </div>
 
       <div className={stylex(styles.section)}>
-        <h4>Shared</h4>
-        {shared.length === 0 && <p className={stylex(styles.muted)}>No shared contexts.</p>}
+        <h3>Shared</h3>
+        {shared.length === 0 && <Status>No shared contexts.</Status>}
         {shared.map((context) => (
           <details className={stylex(styles.card)} key={context.key}>
             <summary className={stylex(styles.summary)}>
-              <span className={stylex(styles.badge, styles.badgeShared)}>Shared</span>
+              <Badge>Shared</Badge>
               <span className={stylex(styles.key)}>{shorten(context.key)}</span>
               <span className={stylex(styles.title)}>{context.line_items.length} line items</span>
             </summary>
@@ -364,28 +354,20 @@ export function ContextViewer({ data }: ContextViewerProps): JSX.Element | null 
 
       <div className={stylex(styles.section)}>
         <div className={stylex(styles.sectionHeader)}>
-          <h4>Deliverables</h4>
+          <h3>Deliverables</h3>
           <div className={stylex(styles.controls)}>
-            <input
-              type="text"
+            <TextInput
+              label="Search deliverables"
               placeholder="Search deliverables..."
               value={deliverableQuery}
               onChange={(event) => setDeliverableQuery(event.target.value)}
             />
             {selectedDeliverable && (
-              <button
-                type="button"
-                className={stylex(styles.secondaryButton)}
-                onClick={() => setSelectedDeliverable(null)}
-              >
-                Clear selection
-              </button>
+              <Button onPress={() => setSelectedDeliverable(null)}>Clear selection</Button>
             )}
           </div>
         </div>
-        {filteredDeliverables.length === 0 && (
-          <p className={stylex(styles.muted)}>No deliverable contexts match.</p>
-        )}
+        {filteredDeliverables.length === 0 && <Status>No deliverable contexts match.</Status>}
         {filteredDeliverables.map((context) => {
           const matches = getMatches("deliverable", context.key);
           const isSelected = selectedDeliverable === context.key;
@@ -397,7 +379,7 @@ export function ContextViewer({ data }: ContextViewerProps): JSX.Element | null 
               onClick={() => setSelectedDeliverable(isSelected ? null : context.key)}
             >
               <summary className={stylex(styles.summary)}>
-                <span className={stylex(styles.badge, styles.badgeDeliverable)}>Deliverable</span>
+                <Badge>Deliverable</Badge>
                 <span className={stylex(styles.key)}>{shorten(context.key)}</span>
                 <span className={stylex(styles.title)}>{context.title ?? "Untitled"}</span>
                 <span className={stylex(styles.metaInline)}>
@@ -436,7 +418,7 @@ export function ContextViewer({ data }: ContextViewerProps): JSX.Element | null 
           );
         })}
       </div>
-    </div>
+    </Panel>
   );
 }
 

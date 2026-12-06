@@ -1,12 +1,12 @@
 import { Outlet } from "react-router";
 import stylex from "~/lib/stylex";
-import { colors, spacing } from "../theme/tokens.stylex";
+import { color, space as spacing } from "@from-trees/ui/tokens.stylex";
 
 const styles = stylex.create({
   shell: {
     minHeight: "100vh",
-    backgroundColor: colors.background,
-    color: colors.text,
+    backgroundColor: color.canvas,
+    color: color.ink,
   },
   container: {
     width: "100%",

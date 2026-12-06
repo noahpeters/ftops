@@ -3,7 +3,18 @@
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import stylex from "~/lib/stylex";
-import { colors } from "../../theme/tokens.stylex";
+import {
+  Button,
+  DataTable,
+  Panel,
+  Select,
+  SegmentedControl,
+  Status,
+  TextInput,
+  WorkspaceHeader,
+  type TableColumn,
+  type TableQuery,
+} from "@from-trees/ui";
 import { buildUrl, fetchJson } from "../../lib/api";
 import { PayloadEditor } from "./PayloadEditor";
 import { ScenarioDetails } from "./ScenarioDetails";
@@ -34,6 +45,15 @@ type DemoLogEntry = {
   error: string | null;
 };
 
+const logColumns: TableColumn<DemoLogEntry>[] = [
+  { id: "time", label: "Time", kind: "text", value: (entry) => entry.time },
+  { id: "scenario", label: "Scenario", kind: "text", value: (entry) => entry.scenarioName },
+  { id: "external", label: "External ID", kind: "text", value: (entry) => entry.externalId },
+  { id: "status", label: "Status", kind: "number", value: (entry) => entry.status },
+  { id: "key", label: "Idempotency key", kind: "text", value: (entry) => entry.idempotencyKey },
+  { id: "error", label: "Error", kind: "text", value: (entry) => entry.error },
+];
+
 const DEFAULT_STATE: DemoState = {
   selectedScenarioId: DEFAULT_SCENARIOS[0]?.id ?? "",
   counters: {},
@@ -51,10 +71,6 @@ const styles = stylex.create({
     flexDirection: "column",
     gap: "16px",
   },
-  header: {
-    display: "flex",
-    justifyContent: "space-between",
-  },
   controls: {
     display: "flex",
     flexWrap: "wrap",
@@ -67,64 +83,21 @@ const styles = stylex.create({
     gap: "8px",
     alignItems: "center",
   },
-  secondaryButton: {
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    padding: "6px 12px",
-    borderRadius: "8px",
-    cursor: "pointer",
-  },
   formGrid: {
     display: "grid",
     gap: "12px",
-  },
-  variantToggle: {
-    display: "flex",
-    gap: "12px",
-    alignItems: "center",
-    flexWrap: "wrap",
-  },
-  radio: {
-    display: "inline-flex",
-    alignItems: "center",
-    gap: "6px",
-  },
-  error: {
-    color: colors.errorText,
-  },
-  demoLog: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: "8px",
-    padding: "12px",
-    backgroundColor: colors.surface,
-  },
-  demoLogHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "center",
-    marginBottom: "8px",
-  },
-  empty: {
-    color: colors.textSubtle,
-  },
-  tableWrap: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: "8px",
-    overflowX: "auto",
-  },
-  linkButton: {
-    color: colors.accent,
-    textDecoration: "underline",
-    background: "none",
-    border: "none",
-    padding: 0,
-    cursor: "pointer",
   },
 });
 
 export function DemoPanel(): JSX.Element {
   const [state, setState] = useState<DemoState>(DEFAULT_STATE);
+  const [query, setQuery] = useState<TableQuery>({
+    search: "",
+    filters: {},
+    sort: null,
+    page: 1,
+    pageSize: 10,
+  });
   const [logs, setLogs] = useState<DemoLogEntry[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [sending, setSending] = useState(false);
@@ -309,14 +282,20 @@ export function DemoPanel(): JSX.Element {
     navigate(`/plan-preview/${encodeURIComponent(uri)}`);
   }
 
+  const filteredLogs = logs.filter((entry) =>
+    `${entry.time} ${entry.scenarioName} ${entry.externalId} ${entry.status ?? ""} ${entry.idempotencyKey ?? ""} ${entry.error ?? ""}`
+      .toLowerCase()
+      .includes(query.search.trim().toLowerCase())
+  );
+
   return (
     <div className={stylex(styles.panel)}>
-      <div className={stylex(styles.header)}>
-        <div>
-          <h2>Demo</h2>
-          <p>Trigger example events via POST /events/test.</p>
-        </div>
-      </div>
+      <WorkspaceHeader
+        label="Demo"
+        title="Demo"
+        level={1}
+        metadata="Trigger example events via POST /events/test."
+      />
 
       <div className={stylex(styles.controls)}>
         <ScenarioPicker
@@ -325,160 +304,117 @@ export function DemoPanel(): JSX.Element {
           onSelect={handleScenarioSelect}
         />
         <div className={stylex(styles.actions)}>
-          <button type="button" onClick={handleLoadScenario}>
+          <Button type="button" onPress={handleLoadScenario}>
             Load scenario
-          </button>
-          <button
-            type="button"
-            className={stylex(styles.secondaryButton)}
-            onClick={handleResetScenario}
-          >
+          </Button>
+          <Button type="button" onPress={handleResetScenario}>
             Reset to defaults
-          </button>
+          </Button>
         </div>
       </div>
 
       <ScenarioDetails scenario={scenario} />
 
       <div className={stylex(styles.formGrid)}>
-        <label>
-          Source
-          <input type="text" value={scenario.defaultRequest.source} disabled />
-        </label>
-        <label>
-          Type
-          <input type="text" value={scenario.defaultRequest.type} disabled />
-        </label>
-        <label>
-          Base External ID
-          <input
-            type="text"
-            value={state.baseExternalId}
-            onChange={(event) => updateState({ baseExternalId: event.target.value })}
-          />
-        </label>
-        <label>
-          ID Strategy
-          <select
-            value={state.idStrategy}
-            onChange={(event) => updateState({ idStrategy: event.target.value as IdStrategy })}
-          >
-            {scenario.supports.idStrategies.map((strategy) => (
-              <option key={strategy} value={strategy}>
-                {strategy}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Repeat Count
-          <input
-            type="number"
-            min={1}
-            value={state.repeatCount}
-            onChange={(event) => updateState({ repeatCount: Number(event.target.value) })}
-          />
-        </label>
-        <label>
-          Delay (ms)
-          <input
-            type="number"
-            min={0}
-            value={state.delayMs}
-            onChange={(event) => updateState({ delayMs: Number(event.target.value) })}
-          />
-        </label>
+        <TextInput label="Source" type="text" value={scenario.defaultRequest.source} disabled />
+
+        <TextInput label="Type" type="text" value={scenario.defaultRequest.type} disabled />
+
+        <TextInput
+          label="Base External ID"
+          type="text"
+          value={state.baseExternalId}
+          onChange={(event) => updateState({ baseExternalId: event.target.value })}
+        />
+
+        <Select
+          label="ID Strategy"
+          value={state.idStrategy}
+          onChange={(event) => updateState({ idStrategy: event.target.value as IdStrategy })}
+        >
+          {scenario.supports.idStrategies.map((strategy) => (
+            <option key={strategy} value={strategy}>
+              {strategy}
+            </option>
+          ))}
+        </Select>
+
+        <TextInput
+          label="Repeat Count"
+          type="number"
+          min={1}
+          value={state.repeatCount}
+          onChange={(event) => updateState({ repeatCount: Number(event.target.value) })}
+        />
+
+        <TextInput
+          label="Delay (ms)"
+          type="number"
+          min={0}
+          value={state.delayMs}
+          onChange={(event) => updateState({ delayMs: Number(event.target.value) })}
+        />
       </div>
 
       {scenario.id === "idempotency-variant" && (
-        <div className={stylex(styles.variantToggle)}>
-          <span>Variant</span>
-          <label className={stylex(styles.radio)}>
-            <input
-              type="radio"
-              name="variant"
-              checked={(state.variantByScenario[scenario.id] ?? "off") === "off"}
-              onChange={() => updateVariant("off")}
-            />
-            requiresDesign false
-          </label>
-          <label className={stylex(styles.radio)}>
-            <input
-              type="radio"
-              name="variant"
-              checked={(state.variantByScenario[scenario.id] ?? "off") === "on"}
-              onChange={() => updateVariant("on")}
-            />
-            requiresDesign true
-          </label>
-        </div>
+        <SegmentedControl
+          label="Requires design variant"
+          value={state.variantByScenario[scenario.id] ?? "off"}
+          onChange={(value) => updateVariant(value as "off" | "on")}
+          options={[
+            { value: "off", label: "requiresDesign false" },
+            { value: "on", label: "requiresDesign true" },
+          ]}
+          narrowBehavior="select"
+        />
       )}
 
       <PayloadEditor payloadText={payloadText} onChange={setPayloadOverride} />
-      {payloadError && <div className={stylex(styles.error)}>{payloadError}</div>}
-      {error && <div className={stylex(styles.error)}>{error}</div>}
+      {payloadError && <Status tone="danger">{payloadError}</Status>}
+      {error && <Status tone="danger">{error}</Status>}
 
       <div className={stylex(styles.actions)}>
-        <button type="button" onClick={() => sendOnce(1)} disabled={sending}>
+        <Button type="button" onPress={() => sendOnce(1)} isDisabled={sending}>
           Send Once
-        </button>
-        <button type="button" onClick={() => sendOnce(state.repeatCount)} disabled={sending}>
+        </Button>
+        <Button type="button" onPress={() => sendOnce(state.repeatCount)} isDisabled={sending}>
           Send {state.repeatCount}
-        </button>
-        <button type="button" className={stylex(styles.secondaryButton)} onClick={stopSending}>
+        </Button>
+        <Button type="button" onPress={stopSending}>
           Stop
-        </button>
+        </Button>
       </div>
 
-      <section className={stylex(styles.demoLog)}>
-        <div className={stylex(styles.demoLogHeader)}>
-          <h3>Results Log</h3>
-          <span>Last 50</span>
-        </div>
-        {logs.length === 0 && <div className={stylex(styles.empty)}>No events sent yet.</div>}
-        {logs.length > 0 && (
-          <div className={stylex(styles.tableWrap)}>
-            <table>
-              <thead>
-                <tr>
-                  <th>time</th>
-                  <th>scenario</th>
-                  <th>external_id</th>
-                  <th>status</th>
-                  <th>idempotencyKey</th>
-                  <th>open</th>
-                  <th>error</th>
-                </tr>
-              </thead>
-              <tbody>
-                {logs.map((entry) => (
-                  <tr key={entry.id}>
-                    <td>{entry.time}</td>
-                    <td>{entry.scenarioName}</td>
-                    <td>{entry.externalId}</td>
-                    <td>{entry.status ?? ""}</td>
-                    <td>{entry.idempotencyKey ?? ""}</td>
-                    <td>
-                      {entry.error ? (
-                        ""
-                      ) : (
-                        <button
-                          type="button"
-                          className={stylex(styles.linkButton)}
-                          onClick={() => openInPlanPreview(entry.externalId)}
-                        >
-                          Open
-                        </button>
-                      )}
-                    </td>
-                    <td>{entry.error ?? ""}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <Panel title="Results log · last 50">
+        <DataTable
+          label="demo results"
+          columns={logColumns}
+          query={query}
+          onQueryChange={setQuery}
+          page={{
+            query,
+            items: filteredLogs.slice(
+              (query.page - 1) * query.pageSize,
+              query.page * query.pageSize
+            ),
+            total: filteredLogs.length,
+          }}
+          getRowId={(entry) => entry.id}
+          getRowLabel={(entry) => entry.externalId}
+          rowActions={(entry) =>
+            entry.error
+              ? []
+              : [
+                  {
+                    id: "open",
+                    label: "Open in plan preview",
+                    icon: "external",
+                    onAction: () => openInPlanPreview(entry.externalId),
+                  },
+                ]
+          }
+        />
+      </Panel>
     </div>
   );
 }

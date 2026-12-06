@@ -1,3 +1,4 @@
+import { Button, Panel, Status, TextInput } from "@from-trees/ui";
 import { useEffect, useRef, useState } from "react";
 import {
   sketchupContext,
@@ -176,25 +177,19 @@ export function SketchupExport({ slug, revision }: { slug: string; revision: num
     );
   };
   return (
-    <section aria-label="SketchUp export" className={stylex(styles.card)}>
-      <h3 className={stylex(styles.cardTitle)}>SketchUp model</h3>
+    <Panel title="SketchUp model">
       <p className={stylex(styles.intro)}>
         Import this design as editable components using From Trees construction.
       </p>
       {(!bridge || needsUpgrade) && (
         <>
-          <button
-            type="button"
-            className={stylex(styles.button, styles.controlButton, styles.focus)}
-            onClick={() => void install()}
-            disabled={installing}
-          >
+          <Button type="button" onPress={() => void install()} isDisabled={installing}>
             {installing
               ? "Downloading extension…"
               : needsUpgrade
                 ? "Download extension update (.rbz)"
                 : "Download SketchUp extension (.rbz)"}
-          </button>
+          </Button>
           <p className={stylex(styles.footnote)}>
             {needsUpgrade
               ? "Install extension 0.2.0 to import shaped parts, then restart SketchUp."
@@ -214,77 +209,56 @@ export function SketchupExport({ slug, revision }: { slug: string; revision: num
         <summary>Construction settings · inches</summary>
         <div className={stylex(styles.constructionGrid)}>
           {(Object.keys(SETTINGS) as Setting[]).map((key) => (
-            <label key={key} className={stylex(styles.controlLabel)}>
-              {SETTINGS[key].label}
-              <input
-                type="number"
-                min="0.001"
-                max="12"
-                step="0.0625"
-                value={values[key]}
-                disabled={busy || importing}
-                onChange={(e) => {
-                  setBundle(null);
-                  setImportStatus("");
-                  setValues((v) => ({ ...v, [key]: e.target.value }));
-                }}
-                className={stylex(
-                  styles.formFont,
-                  styles.controlButton,
-                  styles.constructionInput,
-                  styles.focus
-                )}
-              />
-            </label>
+            <TextInput
+              key={key}
+              label={SETTINGS[key].label}
+              type="number"
+              min="0.001"
+              max="12"
+              step="0.0625"
+              value={values[key]}
+              disabled={busy || importing}
+              onChange={(e) => {
+                setBundle(null);
+                setImportStatus("");
+                setValues((v) => ({ ...v, [key]: e.target.value }));
+              }}
+            />
           ))}
         </div>
       </details>
-      <button
-        type="button"
-        className={stylex(styles.button, styles.controlButton, styles.focus)}
-        onClick={() => void generate()}
-        disabled={busy || importing}
-      >
+      <Button type="button" onPress={() => void generate()} isDisabled={busy || importing}>
         {busy ? "Preparing model…" : "Prepare SketchUp model"}
-      </button>
-      {importStatus && <p role="status">{importStatus}</p>}
+      </Button>
+      {importStatus && <Status tone="success">{importStatus}</Status>}
       {errors.length > 0 && (
-        <div role="alert">
+        <Status tone="danger">
           <ul>
             {errors.map((error, i) => (
               <li key={i}>{error}</li>
             ))}
           </ul>
-        </div>
+        </Status>
       )}
       {bundle && (
         <>
-          <p role="status">
+          <Status tone="success">
             {bundle.manifest.parts.length} solid parts prepared for revision {revision}.
-          </p>
+          </Status>
           <div className={stylex(styles.exportActions)}>
-            <button
+            <Button
               type="button"
-              className={stylex(styles.button, styles.controlButton, styles.focus)}
-              onClick={importDesign}
-              disabled={!bridge || needsUpgrade || importing}
+              onPress={importDesign}
+              isDisabled={!bridge || needsUpgrade || importing}
             >
               {importing ? "Building components…" : "Import into SketchUp"}
-            </button>
-            <button
-              type="button"
-              className={stylex(styles.button, styles.controlButton, styles.focus)}
-              onClick={() => download("csv")}
-            >
+            </Button>
+            <Button type="button" onPress={() => download("csv")}>
               Download parts CSV
-            </button>
-            <button
-              type="button"
-              className={stylex(styles.button, styles.controlButton, styles.focus)}
-              onClick={() => download("manifest")}
-            >
+            </Button>
+            <Button type="button" onPress={() => download("manifest")}>
               Download construction specification
-            </button>
+            </Button>
           </div>
           <p className={stylex(styles.footnote)}>
             {bridge
@@ -301,6 +275,6 @@ export function SketchupExport({ slug, revision }: { slug: string; revision: num
           </details>
         </>
       )}
-    </section>
+    </Panel>
   );
 }

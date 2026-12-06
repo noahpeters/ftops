@@ -1,11 +1,11 @@
 import stylex from "~/lib/stylex";
-import { colors } from "../theme/tokens.stylex";
+import { color } from "@from-trees/ui/tokens.stylex";
 
 const styles = stylex.create({
   jsonView: {
     fontFamily: '"IBM Plex Mono", ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace',
     fontSize: "12px",
-    color: colors.text,
+    color: color.ink,
   },
   jsonChildren: {
     paddingLeft: "12px",
@@ -19,14 +19,14 @@ const styles = stylex.create({
     alignItems: "baseline",
   },
   jsonKey: {
-    color: colors.textMuted,
+    color: color.muted,
     fontWeight: 600,
   },
   jsonSep: {
-    color: colors.textSubtle,
+    color: color.muted,
   },
   jsonValue: {
-    color: colors.text,
+    color: color.ink,
   },
 });
 
