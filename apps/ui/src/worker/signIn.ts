@@ -1,3 +1,4 @@
+import type { AuthPage } from "../types/authScreen";
 import { base64url, createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify } from "jose";
 
 const origin = "https://ops.from-trees.com";
@@ -174,34 +175,6 @@ function redirect(location: string, ...cookies: string[]) {
   return new Response(null, { status: 303, headers });
 }
 
-function escape(value: string) {
-  return value.replace(/[&<>"']/g, (char) => {
-    const entities: Record<string, string> = {
-      "&": "&amp;",
-      "<": "&lt;",
-      ">": "&gt;",
-      '"': "&quot;",
-      "'": "&#39;",
-    };
-    return entities[char];
-  });
-}
-
-function page(title: string, content: string, status = 200, head = "") {
-  return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · FTOPS</title>${head}<main><h1>${title}</h1>${content}</main></html>`,
-    {
-      status,
-      headers: {
-        "Content-Type": "text/html; charset=utf-8",
-        "Content-Security-Policy":
-          "default-src 'none'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
-        "Referrer-Policy": "same-origin",
-      },
-    }
-  );
-}
-
 function returnPath(value: string | null) {
   if (
     !value ||
@@ -272,14 +245,6 @@ async function memberships(api: StaffApi | undefined, email: string) {
   return (await response.json()) as Membership[];
 }
 
-function signInPage(next: string, status = 200) {
-  return page(
-    "Sign in to FTOPS",
-    `<form method="post" action="/auth/sign-in"><input type="hidden" name="next" value="${escape(next)}"><label>Email address <input name="email" type="email" autocomplete="email" required></label> <button>Continue</button></form>`,
-    status
-  );
-}
-
 async function begin(
   settings: AuthConfig,
   routeId: string,
@@ -287,7 +252,7 @@ async function begin(
   next: string,
   localEmail?: string,
   fromForm = false
-) {
+): Promise<Response | AuthPage> {
   const rp = provider(settings, routeId);
   if (!rp?.clientId || !rp.clientSecret) throw Error();
   https(rp.issuer);
@@ -327,17 +292,10 @@ async function begin(
   const clearedChoice = setCookie(chooseCookie, "", 0);
   if (!fromForm) return redirect(authorization.href, login, clearedChoice);
   // Navigate from a new document so form-action 'self' still protects the form in Chromium.
-  const target = escape(authorization.href);
-  const response = page(
-    "Continue signing in",
-    `<a href="${target}">Continue</a>`,
-    200,
-    `<meta http-equiv="refresh" content="0;url=${target}">`
-  );
-  response.headers.set("Referrer-Policy", "no-referrer");
-  response.headers.append("Set-Cookie", login);
-  response.headers.append("Set-Cookie", clearedChoice);
-  return response;
+  return {
+    screen: { kind: "handoff", target: authorization.href },
+    cookies: [login, clearedChoice],
+  };
 }
 
 async function finish(settings: AuthConfig, flow: OAuthFlow, args: URLSearchParams) {
@@ -467,13 +425,17 @@ async function select(
   return await begin(settings, routeId, routing.email, routing.next, routing.email, fromForm);
 }
 
-export async function signIn(request: Request, raw: string, api?: StaffApi) {
+export async function signIn(
+  request: Request,
+  raw: string,
+  api?: StaffApi
+): Promise<Response | AuthPage> {
   const url = new URL(request.url);
   const path = url.pathname;
   try {
     const settings = config(raw);
     if (request.method === "POST" && request.headers.get("origin") !== origin) {
-      return page("Request denied", '<a href="/auth/sign-in">Return to sign-in</a>', 403);
+      return { screen: { kind: "denied" }, status: 403 };
     }
     if (path === "/auth/sign-out" && request.method === "POST") {
       return redirect(
@@ -484,18 +446,20 @@ export async function signIn(request: Request, raw: string, api?: StaffApi) {
       );
     }
     if (path === "/auth/sign-out" && request.method === "GET") {
-      return page("Sign out of FTOPS", '<form method="post"><button>Sign out</button></form>');
+      return { screen: { kind: "sign-out" } };
     }
     if (path === "/auth/signed-out" && request.method === "GET") {
-      return page("Signed out of FTOPS", '<a href="/auth/sign-in">Sign in</a>');
+      return { screen: { kind: "signed-out" } };
     }
     if (path === "/auth/sign-in") {
-      if (request.method === "GET") return signInPage(returnPath(url.searchParams.get("next")));
+      if (request.method === "GET") {
+        return { screen: { kind: "sign-in", next: returnPath(url.searchParams.get("next")) } };
+      }
       if (request.method !== "POST") return new Response(null, { status: 405 });
       const body = await request.formData();
       const email = body.get("email")?.toString().trim();
       const next = returnPath(body.get("next")?.toString() ?? null);
-      if (!mailbox(email)) return signInPage(next, 400);
+      if (!mailbox(email)) return { screen: { kind: "sign-in", next, invalid: true }, status: 400 };
       return await begin(settings, "custos", email, next, undefined, true);
     }
     if (path === "/auth/choose") {
@@ -511,13 +475,7 @@ export async function signIn(request: Request, raw: string, api?: StaffApi) {
       if (request.method !== "GET") return new Response(null, { status: 405 });
       if (!options.length) throw Error();
       if (options.length === 1) return await select(settings, routing, options[0], api);
-      const buttons = options
-        .map(
-          (workspace) =>
-            `<li><button name="workspace" value="${escape(workspace.id)}">${escape(workspace.name)}</button></li>`
-        )
-        .join("");
-      return page("Choose a workspace", `<form method="post"><ul>${buttons}</ul></form>`);
+      return { screen: { kind: "choose", options } };
     }
     const match = /^\/auth\/callback\/(custos|[A-Za-z0-9_-]{43})$/.exec(path);
     if (!match) return new Response(null, { status: 404 });
@@ -557,9 +515,10 @@ export async function signIn(request: Request, raw: string, api?: StaffApi) {
       setCookie(flowCookie, "", 0)
     );
   } catch {
-    const denied = page("Sign-in denied", '<a href="/auth/sign-in">Try again</a>', 403);
-    denied.headers.append("Set-Cookie", setCookie(flowCookie, "", 0));
-    denied.headers.append("Set-Cookie", setCookie(chooseCookie, "", 0));
-    return denied;
+    return {
+      screen: { kind: "denied" },
+      status: 403,
+      cookies: [setCookie(flowCookie, "", 0), setCookie(chooseCookie, "", 0)],
+    };
   }
 }

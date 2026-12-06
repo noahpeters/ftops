@@ -72,7 +72,7 @@ async function checkPublic() {
     body: new URLSearchParams({ email: "ftops-preflight@example.test" }),
   });
   assert.equal(auth.status, 200);
-  const handoff = /<a href="([^"]+)">Continue<\/a>/.exec(await auth.text());
+  const handoff = /<a [^>]*href="([^"]+)"[^>]*>Continue<\/a>/.exec(await auth.text());
   assert.ok(handoff);
   const authorize = new URL(handoff[1].replaceAll("&amp;", "&"));
   assert.equal(authorize.origin + authorize.pathname, issuer + "/authorize");

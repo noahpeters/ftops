@@ -2,8 +2,7 @@ import { createHash, randomBytes } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
-import { build } from "esbuild";
+import { join, resolve } from "node:path";
 import { base64url, SignJWT, exportJWK, generateKeyPair } from "jose";
 import { Miniflare } from "miniflare";
 import { expect, it } from "vitest";
@@ -38,29 +37,26 @@ it("signs staff in through Custos or a workspace provider and scopes the private
   };
   const directory = mkdtempSync(join(tmpdir(), "ftops-staff-api-"));
   let api: string;
+  let ui: string;
+  const uiRoot = resolve("../ui");
+  const env = { ...process.env, WRANGLER_SEND_METRICS: "false" };
   try {
     execFileSync(
       "../../node_modules/.bin/wrangler",
       ["deploy", "--dry-run", "--outdir", directory],
-      { env: { ...process.env, WRANGLER_SEND_METRICS: "false" } }
+      { env }
     );
     api = readFileSync(join(directory, "production.js"), "utf8");
+    execFileSync("npm", ["run", "build"], { cwd: uiRoot, env, stdio: ["ignore", "pipe", "pipe"] });
+    execFileSync(
+      "../../node_modules/.bin/wrangler",
+      ["deploy", "--dry-run", "--outdir", directory],
+      { cwd: uiRoot, env }
+    );
+    ui = readFileSync(join(directory, "worker.deploy.js"), "utf8");
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
-  const ui = await build({
-    stdin: {
-      contents: `
-        import { createWorker } from "../ui/src/worker/createWorker";
-        export default createWorker(async () => { throw Error("Unexpected document render in sign-in test"); });
-      `,
-      resolveDir: process.cwd(),
-      loader: "ts",
-    },
-    bundle: true,
-    format: "esm",
-    write: false,
-  });
   let tokenClaims: Record<string, unknown> = {};
   let authorization = new URL(origin);
   let tokenRequests = 0;
@@ -68,7 +64,13 @@ it("signs staff in through Custos or a workspace provider and scopes the private
     workers: [
       {
         name: "ui",
-        modules: [{ type: "ESModule", path: "ui.js", contents: ui.outputFiles[0].text }],
+        modules: [{ type: "ESModule", path: "ui.js", contents: ui }],
+        compatibilityFlags: ["nodejs_compat"],
+        assets: {
+          directory: join(uiRoot, "build/client"),
+          binding: "ASSETS",
+          routerConfig: { has_user_worker: true },
+        },
         compatibilityDate: "2026-01-01",
         bindings: { FTOPS_AUTH: JSON.stringify(settings), FTOPS_REQUIRE_AUTH: "true" },
         serviceBindings: { STAFF_API: { name: "api", entrypoint: "StaffApi" } },
@@ -153,7 +155,7 @@ it("signs staff in through Custos or a workspace provider and scopes the private
       if (response.status === 200) {
         const html = await response.text();
         expect(html).toContain('http-equiv="refresh"');
-        const href = /<a href="([^"]+)">Continue<\/a>/.exec(html)?.[1];
+        const href = /<a [^>]*href="([^"]+)"[^>]*>Continue<\/a>/.exec(html)?.[1];
         authorization = new URL(href!.replaceAll("&amp;", "&"));
       } else {
         expect(response.status).toBe(303);
@@ -179,6 +181,18 @@ it("signs staff in through Custos or a workspace provider and scopes the private
     const login = await request(home.headers.get("location")!);
     const signInPage = await login.text();
     expect(signInPage).toContain("Email address");
+    expect(login.headers.get("content-security-policy")).toContain("style-src 'self'");
+    expect(login.headers.get("content-security-policy")).toContain("form-action 'self'");
+    expect(signInPage).not.toContain("<script");
+    const stylesheet = /<link rel="stylesheet" href="(\/assets\/[^"]+\.css)"/.exec(signInPage)?.[1];
+    expect(stylesheet).toBeDefined();
+    const css = await request(stylesheet!);
+    expect(css.status).toBe(200);
+    expect(css.headers.get("content-type")).toContain("text/css");
+    expect((await request("/auth/screen")).status).toBe(404);
+    const invalid = await post("/auth/sign-in", { email: "invalid", next: "/tasks" });
+    expect(invalid.status).toBe(400);
+    expect(await invalid.text()).toContain("Enter a valid email address.");
     for (const privateValue of [
       "team_one",
       "Team One",
@@ -205,7 +219,7 @@ it("signs staff in through Custos or a workspace provider and scopes the private
     expect(routed.headers.get("location")).toBe("/auth/choose");
     const chooser = cookies(routed, "__Host-ftops-choose");
     const names = await (await request("/auth/choose", { headers: chooser })).text();
-    expect(names).toMatch(/Team One.*Team Two/s);
+    expect(names).toMatch(/<select[^>]*name="workspace"[^>]*>.*Team One.*Team Two.*<\/select>/s);
     expect(names).not.toContain("Private Company");
     expect((await post("/auth/choose", { workspace: "unrelated" }, chooser)).status).toBe(403);
     await follow(await post("/auth/choose", { workspace: "team_one" }, chooser));

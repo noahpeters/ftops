@@ -1,6 +1,7 @@
 import { type RouteConfig, index, route } from "@react-router/dev/routes";
 
 export default [
+  route("auth/screen", "routes/auth-screen.tsx"),
   route("legal", "routes/legal-layout.tsx", [
     route("privacy", "routes/legal-privacy.tsx"),
     route("eula", "routes/legal-eula.tsx"),
