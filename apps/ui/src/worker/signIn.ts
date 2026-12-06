@@ -24,7 +24,7 @@ type Provider = {
 type WorkspaceProvider = Provider & { workspaceId: string };
 type AuthConfig = {
   sessionKey: string;
-  custos: Pick<Provider, "clientSecret" | "identities">;
+  custos: Pick<Provider, "clientSecret"> & { identities?: Record<string, string> };
   workspaces?: Record<string, WorkspaceProvider>;
 };
 export type StaffIdentity = { email: string; workspaceId?: string; native?: boolean };
@@ -35,7 +35,6 @@ type Discovery = {
   subject: string;
   authTime: number;
   next: string;
-  native: boolean;
 };
 type OAuthFlow = {
   state: string;
@@ -60,6 +59,7 @@ function provider(
   if (routeId === "custos") {
     return {
       ...settings.custos,
+      identities: settings.custos.identities ?? {},
       issuer,
       clientId: "ftops-web",
       authorizationEndpoint: issuer + "/authorize",
@@ -133,7 +133,11 @@ async function open(request: Request, settings: AuthConfig, name: string) {
   ).payload;
 }
 
-export async function staffIdentity(request: Request, raw: string): Promise<StaffIdentity | null> {
+export async function staffIdentity(
+  request: Request,
+  raw: string,
+  api?: StaffApi
+): Promise<StaffIdentity | null> {
   try {
     const settings = config(raw);
     const session = await open(request, settings, sessionCookie);
@@ -152,7 +156,10 @@ export async function staffIdentity(request: Request, raw: string): Promise<Staf
       routeForWorkspace(settings, session.workspace) !== session.routeId
     )
       return null;
-    const email = mapping(rp, session.sub);
+    const email =
+      session.routeId === "custos"
+        ? await custosEmail(settings, session.sub, api)
+        : mapping(rp, session.sub);
     return email && email === session.localEmail
       ? { email, workspaceId: session.workspace, native: session.routeId === "custos" }
       : null;
@@ -230,6 +237,31 @@ function mailbox(value: unknown): value is string {
   );
 }
 
+async function custosEmail(
+  settings: AuthConfig,
+  subject: string,
+  api?: StaffApi,
+  verifiedEmail?: string
+) {
+  const manual = mapping(provider(settings, "custos")!, subject);
+  if (manual) return manual;
+  const reserved = Object.values(settings.custos.identities ?? {});
+  const allowed = (email: string) =>
+    !reserved.some((value) => value.toLowerCase() === email.toLowerCase());
+  if (verifiedEmail && !allowed(verifiedEmail)) return undefined;
+  const headers = new Headers({ "x-ftops-custos-subject": subject });
+  if (verifiedEmail) headers.set("x-ftops-staff-email", verifiedEmail);
+  const result = await api?.fetch(
+    new Request("http://internal/auth/custos-link", {
+      method: verifiedEmail ? "POST" : "GET",
+      headers,
+    })
+  );
+  if (!result?.ok) return undefined;
+  const { email } = (await result.json()) as { email?: string };
+  return mailbox(email) && allowed(email) ? email : undefined;
+}
+
 async function memberships(api: StaffApi | undefined, email: string) {
   const response = await api?.fetch(
     new Request("http://internal/auth/memberships", {
@@ -238,12 +270,6 @@ async function memberships(api: StaffApi | undefined, email: string) {
   );
   if (!response?.ok) throw Error();
   return (await response.json()) as Membership[];
-}
-
-function allowedMemberships(settings: AuthConfig, routing: Discovery, api?: StaffApi) {
-  return memberships(api, routing.email).then((rows) =>
-    rows.filter((row) => routing.native || routeForWorkspace(settings, row.id) !== "custos")
-  );
 }
 
 function signInPage(next: string, status = 200) {
@@ -386,16 +412,15 @@ async function complete(
   subject: string,
   localEmail: string,
   authTime: number,
-  next: string
+  next: string,
+  api?: StaffApi
 ) {
   const rp = provider(settings, routeId);
-  if (
-    !rp ||
-    routeForWorkspace(settings, workspace) !== routeId ||
-    mapping(rp, subject) !== localEmail ||
-    authTime + week <= now()
-  )
+  if (!rp || routeForWorkspace(settings, workspace) !== routeId || authTime + week <= now())
     throw Error();
+  const currentEmail =
+    routeId === "custos" ? await custosEmail(settings, subject, api) : mapping(rp, subject);
+  if (currentEmail !== localEmail) throw Error();
   const session = await seal(
     settings,
     sessionCookie,
@@ -423,11 +448,11 @@ async function select(
   settings: AuthConfig,
   routing: Discovery,
   workspace: Membership,
+  api?: StaffApi,
   fromForm = false
 ) {
   const routeId = routeForWorkspace(settings, workspace.id);
   if (routeId === "custos") {
-    if (!routing.native) throw Error();
     return await complete(
       settings,
       routeId,
@@ -435,7 +460,8 @@ async function select(
       routing.subject,
       routing.email,
       routing.authTime,
-      routing.next
+      routing.next,
+      api
     );
   }
   return await begin(settings, routeId, routing.email, routing.next, routing.email, fromForm);
@@ -475,16 +501,16 @@ export async function signIn(request: Request, raw: string, api?: StaffApi) {
     if (path === "/auth/choose") {
       const routing = (await open(request, settings, chooseCookie)) as Discovery | null;
       if (!routing || !mailbox(routing.email)) throw Error();
-      const options = await allowedMemberships(settings, routing, api);
+      const options = await memberships(api, routing.email);
       if (request.method === "POST") {
         const workspaceId = (await request.formData()).get("workspace");
         const member = options.find((workspace) => workspace.id === workspaceId);
         if (!member) throw Error();
-        return await select(settings, routing, member, true);
+        return await select(settings, routing, member, api, true);
       }
       if (request.method !== "GET") return new Response(null, { status: 405 });
       if (!options.length) throw Error();
-      if (options.length === 1) return await select(settings, routing, options[0]);
+      if (options.length === 1) return await select(settings, routing, options[0], api);
       const buttons = options
         .map(
           (workspace) =>
@@ -514,16 +540,17 @@ export async function signIn(request: Request, raw: string, api?: StaffApi) {
         flow.next
       );
     }
+    const email = await custosEmail(settings, identity.subject, api, identity.email);
+    if (!email) throw Error();
     const routing = {
-      email: identity.localEmail ?? identity.email,
+      email,
       subject: identity.subject,
-      native: Boolean(identity.localEmail),
       authTime: identity.authTime,
       next: flow.next,
     };
-    const options = await allowedMemberships(settings, routing, api);
+    const options = await memberships(api, routing.email);
     if (!options.length) throw Error();
-    if (options.length === 1) return await select(settings, routing, options[0]);
+    if (options.length === 1) return await select(settings, routing, options[0], api);
     return redirect(
       "/auth/choose",
       await seal(settings, chooseCookie, routing, now() + 600),
