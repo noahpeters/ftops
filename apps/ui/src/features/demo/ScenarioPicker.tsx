@@ -1,15 +1,5 @@
+import { Select } from "@from-trees/ui";
 import type { DemoScenario } from "./scenarios";
-import stylex from "~/lib/stylex";
-
-const styles = stylex.create({
-  picker: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "6px",
-    minWidth: 0,
-    maxWidth: "100%",
-  },
-});
 
 type ScenarioPickerProps = {
   scenarios: DemoScenario[];
@@ -23,15 +13,12 @@ export function ScenarioPicker({
   onSelect,
 }: ScenarioPickerProps): JSX.Element {
   return (
-    <label className={stylex(styles.picker)}>
-      Scenario
-      <select value={selectedId} onChange={(event) => onSelect(event.target.value)}>
-        {scenarios.map((scenario) => (
-          <option key={scenario.id} value={scenario.id}>
-            {scenario.name}
-          </option>
-        ))}
-      </select>
-    </label>
+    <Select label="Scenario" value={selectedId} onChange={(event) => onSelect(event.target.value)}>
+      {scenarios.map((scenario) => (
+        <option key={scenario.id} value={scenario.id}>
+          {scenario.name}
+        </option>
+      ))}
+    </Select>
   );
 }

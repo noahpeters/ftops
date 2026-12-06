@@ -1,4 +1,13 @@
-import { Button, TextArea, TextInput } from "@from-trees/ui";
+import {
+  Button,
+  Panel,
+  Section,
+  Select,
+  Status,
+  Switch,
+  TextArea,
+  TextInput,
+} from "@from-trees/ui";
 import { useEffect, useState } from "react";
 import { buildUrl, fetchJson } from "../../lib/api";
 
@@ -119,102 +128,117 @@ export function InquirySettings({ workspace }: { workspace: string }) {
     }
   }
   return (
-    <details data-inquiry-form>
-      <summary>Inquiry email settings</summary>
-      <p>Choose the team inbox for new inquiry alerts.</p>
-      <fieldset disabled={busy || !settings}>
-        <label>
-          Team email
-          <input type="email" value={mailbox} onChange={(e) => setMailbox(e.target.value)} />
-        </label>
-        <button
-          onClick={() =>
-            save(async () => {
-              await call(endpoint(workspace, "settings"), post({ mailbox }));
-              setMessage("Team inbox saved.");
-            })
-          }
-        >
-          Save team inbox
-        </button>
-      </fieldset>
-      <fieldset disabled={busy || !settings}>
-        <legend>Response template</legend>
-        <label>
-          Inquiry entry point
-          <select value={source} onChange={(e) => setSource(e.target.value)}>
-            {sources.map((s) => (
-              <option key={s} value={s}>
-                {labels[s]}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label>
-          Subject
-          <input value={subject} maxLength={240} onChange={(e) => setSubject(e.target.value)} />
-        </label>
-        <label>
-          Email text
-          <textarea rows={8} value={body} onChange={(e) => setBody(e.target.value)} />
-        </label>
-        <p>Insert a field in the email text</p>
-        {["first_name", "last_name", "name", "project_type", "project_description"].map((key) => (
-          <button key={key} onClick={() => setBody(body + "{{" + key + "}}")}>
-            {key.replace(/_/g, " ")}
-          </button>
-        ))}
-        <p>Standard attachments ({attachmentSizeLimitMB} MB combined)</p>
-        {settings?.files.map((f) => (
-          <label key={f.id}>
-            <input
-              type="checkbox"
-              checked={files.includes(f.id)}
-              onChange={(e) =>
-                setFiles(e.target.checked ? [...files, f.id] : files.filter((k) => k !== f.id))
-              }
+    <Panel title="Inquiry email settings">
+      <Section title="Settings" collapsible>
+        <div data-inquiry-form>
+          <p>Choose the team inbox for new inquiry alerts.</p>
+          <fieldset disabled={busy || !settings}>
+            <TextInput
+              label="Team email"
+              type="email"
+              value={mailbox}
+              onChange={(e) => setMailbox(e.target.value)}
             />
-            {f.filename}
-          </label>
-        ))}
-        <label>
-          Add attachment to library
-          <input
-            type="file"
-            onChange={(e) => {
-              const f = e.target.files?.[0];
-              e.target.value = "";
-              if (f)
-                void save(async () => {
-                  if (f.size > attachmentLimit)
-                    throw new Error(`Attachment exceeds ${attachmentSizeLimitMB} MB`);
-                  const ref = await call<FileRef>(
-                    endpoint(workspace, "files") + "?filename=" + encodeURIComponent(f.name),
-                    { method: "POST", body: f }
+
+            <Button
+              onPress={() =>
+                save(async () => {
+                  await call(endpoint(workspace, "settings"), post({ mailbox }));
+                  setMessage("Team inbox saved.");
+                })
+              }
+            >
+              Save team inbox
+            </Button>
+          </fieldset>
+          <fieldset disabled={busy || !settings}>
+            <legend>Response template</legend>
+            <Select
+              label="Inquiry entry point"
+              value={source}
+              onChange={(e) => setSource(e.target.value)}
+            >
+              {sources.map((s) => (
+                <option key={s} value={s}>
+                  {labels[s]}
+                </option>
+              ))}
+            </Select>
+
+            <TextInput
+              label="Subject"
+              value={subject}
+              maxLength={240}
+              onChange={(e) => setSubject(e.target.value)}
+            />
+
+            <TextArea
+              label="Email text"
+              rows={8}
+              value={body}
+              onChange={(e) => setBody(e.target.value)}
+            />
+
+            <p>Insert a field in the email text</p>
+            {["first_name", "last_name", "name", "project_type", "project_description"].map(
+              (key) => (
+                <Button key={key} onPress={() => setBody(body + "{{" + key + "}}")}>
+                  {key.replace(/_/g, " ")}
+                </Button>
+              )
+            )}
+            <p>Standard attachments ({attachmentSizeLimitMB} MB combined)</p>
+            {settings?.files.map((f) => (
+              <Switch
+                key={f.id}
+                label={f.filename}
+                selected={files.includes(f.id)}
+                onChange={(selected) =>
+                  setFiles(selected ? [...files, f.id] : files.filter((k) => k !== f.id))
+                }
+                disabled={busy}
+              />
+            ))}
+            <label>
+              Add attachment to library
+              <input
+                type="file"
+                onChange={(e) => {
+                  const f = e.target.files?.[0];
+                  e.target.value = "";
+                  if (f)
+                    void save(async () => {
+                      if (f.size > attachmentLimit)
+                        throw new Error(`Attachment exceeds ${attachmentSizeLimitMB} MB`);
+                      const ref = await call<FileRef>(
+                        endpoint(workspace, "files") + "?filename=" + encodeURIComponent(f.name),
+                        { method: "POST", body: f }
+                      );
+                      setSettings((s) => s && { ...s, files: [...s.files, ref] });
+                      setFiles((prev) => [...prev, ref.id]);
+                    });
+                }}
+              />
+            </label>
+            <Button
+              onPress={() =>
+                save(async () => {
+                  await call(
+                    endpoint(workspace, "templates"),
+                    post({ source, subject, text: body, files })
                   );
-                  setSettings((s) => s && { ...s, files: [...s.files, ref] });
-                  setFiles((prev) => [...prev, ref.id]);
-                });
-            }}
-          />
-        </label>
-        <button
-          onClick={() =>
-            save(async () => {
-              await call(
-                endpoint(workspace, "templates"),
-                post({ source, subject, text: body, files })
-              );
-              setSettings(await call<Settings>(endpoint(workspace, "settings")));
-              setMessage("Template saved.");
-            })
-          }
-        >
-          Save response template
-        </button>
-      </fieldset>
-      <p role="status">{message}</p>
-    </details>
+                  setSettings(await call<Settings>(endpoint(workspace, "settings")));
+                  setMessage("Template saved.");
+                })
+              }
+            >
+              Save response template
+            </Button>
+          </fieldset>
+          {message && <Status>{message}</Status>}
+        </div>
+      </Section>
+    </Panel>
   );
 }
 
@@ -249,7 +273,7 @@ export function InquiryReplies({ workspace, customer }: { workspace: string; cus
   ).get("inquiry");
   return (
     <>
-      {error && <p role="alert">{error}</p>}
+      {error && <Status tone="danger">{error}</Status>}
       {!!rows.length && (
         <section data-inquiry-form>
           <h3>Website inquiries</h3>
@@ -313,12 +337,11 @@ function InquiryDraft({
         ? "A response can have up to 12 attachments."
         : "";
   return (
-    <article>
-      <strong>{labels[row.source] || row.source}</strong> ·{" "}
-      {new Date(row.received).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}
+    <Panel
+      title={`${labels[row.source] || row.source} · ${new Date(row.received).toLocaleDateString("en-US", { timeZone: "America/Los_Angeles" })}`}
+    >
       {row.details?.length ? (
-        <details open={showDetails || undefined}>
-          <summary>Submitted inquiry details</summary>
+        <Section title="Submitted inquiry details" collapsible defaultOpen={showDetails}>
           <dl>
             {row.details.map(({ label, text }, index) => (
               <div key={index}>
@@ -333,19 +356,21 @@ function InquiryDraft({
               </div>
             ))}
           </dl>
-        </details>
+        </Section>
       ) : row.project ? (
         <p style={{ whiteSpace: "pre-wrap" }}>{row.project}</p>
       ) : null}
       {row.state ? (
-        <details>
-          <summary>
-            {row.state === "sent"
+        <Section
+          collapsible
+          title={
+            row.state === "sent"
               ? "Reply sent"
               : row.state === "pending"
                 ? "Reply queued for delivery"
-                : "Delivery needs review"}
-          </summary>
+                : "Delivery needs review"
+          }
+        >
           <p>To {row.email}</p>
           {row.from && <p>From {row.from}</p>}
           {row.replyTo && <p>Reply-To {row.replyTo}</p>}
@@ -355,7 +380,7 @@ function InquiryDraft({
           {row.files.map((f) => (
             <span key={f.id}>{f.filename} </span>
           ))}
-        </details>
+        </Section>
       ) : open ? (
         <fieldset disabled={busy}>
           <legend>Reply to {row.email}</legend>
@@ -383,16 +408,15 @@ function InquiryDraft({
             disabled={busy}
           />
           {row.files.map((f) => (
-            <label key={f.id}>
-              <input
-                type="checkbox"
-                checked={files.includes(f.id)}
-                onChange={(e) =>
-                  setFiles(e.target.checked ? [...files, f.id] : files.filter((k) => k !== f.id))
-                }
-              />
-              {f.filename}
-            </label>
+            <Switch
+              key={f.id}
+              label={f.filename}
+              selected={files.includes(f.id)}
+              onChange={(selected) =>
+                setFiles(selected ? [...files, f.id] : files.filter((k) => k !== f.id))
+              }
+              disabled={busy}
+            />
           ))}
           <label>
             Add attachments to this response ({attachmentSizeLimitMB} MB combined)
@@ -419,7 +443,7 @@ function InquiryDraft({
               </Button>
             </div>
           ))}
-          {attachmentError && <p role="alert">{attachmentError}</p>}
+          {attachmentError && <Status tone="danger">{attachmentError}</Status>}
           <Button
             variant="primary"
             busy={busy}
@@ -442,12 +466,12 @@ function InquiryDraft({
           <Button isDisabled={busy} onPress={() => setOpen(false)}>
             Close draft
           </Button>
-          {error && <p role="alert">{error}</p>}
+          {error && <Status tone="danger">{error}</Status>}
         </fieldset>
       ) : (
         <Button onPress={() => setOpen(true)}>Respond to inquiry</Button>
       )}
-    </article>
+    </Panel>
   );
 }
 
@@ -470,5 +494,5 @@ export function UnmatchedInquiry({ workspace, id }: { workspace: string; id: str
       live = false;
     };
   }, [workspace, id]);
-  return <p role="status">{notice}</p>;
+  return <Status>{notice}</Status>;
 }

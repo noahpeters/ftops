@@ -1,8 +1,22 @@
 "use client";
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  Button,
+  DataTable,
+  Panel,
+  Section,
+  Select,
+  Status,
+  TextArea,
+  WorkspaceHeader,
+  gap,
+  layout,
+  type TableColumn,
+  type TableQuery,
+} from "@from-trees/ui";
 import stylex from "~/lib/stylex";
-import { colors, radius } from "../../theme/tokens.stylex";
+import { color } from "@from-trees/ui/tokens.stylex";
 import {
   addTaskNote,
   getProject,
@@ -15,75 +29,35 @@ import {
   type TaskRow,
 } from "./api";
 
+const projectColumns: TableColumn<ProjectRow>[] = [
+  { id: "title", label: "Project", kind: "text", value: (item) => item.title },
+  { id: "status", label: "Status", kind: "status", value: (item) => ({ label: item.status }) },
+  {
+    id: "updated",
+    label: "Updated",
+    kind: "date",
+    value: (item) => item.updated_at ?? item.created_at ?? null,
+  },
+];
+
 const STATUS_OPTIONS = ["scheduled", "in progress", "blocked", "done", "canceled"];
 
 type ContextLookup = Record<string, { title?: string | null }>;
 
 const styles = stylex.create({
-  panel: {
-    padding: { default: "24px 32px", "@media (max-width: 640px)": "12px 4px" },
-  },
   layout: {
     display: "grid",
     gridTemplateColumns: {
-      default: "280px minmax(0, 1fr)",
+      default: "minmax(0, 1fr) minmax(0, 2fr)",
       "@media (max-width: 960px)": "minmax(0, 1fr)",
     },
     gap: "16px",
   },
-  sidebar: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    padding: "12px",
-    backgroundColor: colors.surface,
-    display: "flex",
-    flexDirection: "column",
-    gap: "12px",
-  },
-  actions: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: "8px",
-  },
-  error: {
-    color: colors.errorText,
-  },
-  list: {
-    listStyle: "none",
-    padding: 0,
-    margin: 0,
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-  },
-  listButton: {
-    textAlign: "left",
-    width: "100%",
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.sm,
-    padding: "10px",
-    backgroundColor: colors.surfaceAlt,
-    cursor: "pointer",
-    display: "flex",
-    flexDirection: "column",
-    gap: "4px",
-  },
-  listButtonActive: {
-    borderColor: colors.accent,
-    backgroundColor: colors.neutralBg,
-  },
+
   muted: {
-    color: colors.textSubtle,
+    color: color.muted,
   },
-  detail: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    padding: "16px",
-    backgroundColor: colors.surface,
-    display: "flex",
-    flexDirection: "column",
-    gap: "12px",
-  },
+
   projectHeader: {
     display: "flex",
     flexWrap: "wrap",
@@ -91,56 +65,16 @@ const styles = stylex.create({
     justifyContent: "space-between",
     gap: "12px",
   },
-  secondaryButton: {
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    padding: "6px 10px",
-    borderRadius: radius.sm,
-    cursor: "pointer",
-  },
+
   tasksSection: {
     display: "flex",
     flexDirection: "column",
     gap: "16px",
   },
-  taskGroup: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-  },
-  taskSubgroup: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    padding: "10px",
-    backgroundColor: colors.surfaceAlt,
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-  },
-  taskSubgroupTitle: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "4px",
-  },
-  taskRow: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    padding: "10px",
-    backgroundColor: colors.surface,
-    display: "flex",
-    flexDirection: "column",
-    gap: "10px",
-  },
-  taskMain: {
-    display: "flex",
-    justifyContent: "space-between",
-    gap: "12px",
-    flexWrap: "wrap",
-  },
+
   taskMeta: {
     fontSize: "12px",
-    color: colors.textMuted,
+    color: color.muted,
   },
   taskActions: {
     display: "flex",
@@ -149,23 +83,23 @@ const styles = stylex.create({
     alignItems: "center",
   },
   taskNotes: {
-    borderTop: `1px solid ${colors.border}`,
+    borderTop: `1px solid ${color.border}`,
     paddingTop: "10px",
     display: "flex",
     flexDirection: "column",
     gap: "8px",
   },
   noteRow: {
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${color.border}`,
     borderRadius: "8px",
     padding: "8px",
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: color.subtle,
   },
   noteMeta: {
     display: "flex",
     gap: "8px",
     fontSize: "12px",
-    color: colors.textMuted,
+    color: color.muted,
   },
 });
 
@@ -180,6 +114,13 @@ export function ProjectsPanel({
   onSelectProject: (id: string | null) => void;
   contextLookup?: ContextLookup;
 }): JSX.Element {
+  const [query, setQuery] = useState<TableQuery>({
+    search: "",
+    filters: {},
+    sort: null,
+    page: 1,
+    pageSize: 10,
+  });
   const [projects, setProjects] = useState<ProjectRow[]>([]);
   const [projectsLoading, setProjectsLoading] = useState(false);
   const [projectsError, setProjectsError] = useState<string | null>(null);
@@ -322,63 +263,61 @@ export function ProjectsPanel({
     return map;
   }, [groupedTasks.shared]);
 
-  return (
-    <section className={stylex(styles.panel)}>
-      <h2>Projects</h2>
-      <div className={stylex(styles.layout)}>
-        <div className={stylex(styles.sidebar)}>
-          <div className={stylex(styles.actions)}>
-            <button type="button" onClick={refreshProjects} disabled={projectsLoading}>
-              {projectsLoading ? "Loading..." : "Refresh"}
-            </button>
-          </div>
-          {projectsError && <div className={stylex(styles.error)}>{projectsError}</div>}
-          <ul className={stylex(styles.list)}>
-            {projects.map((item) => (
-              <li key={item.id}>
-                <button
-                  type="button"
-                  data-button-layout="card"
-                  className={stylex(
-                    styles.listButton,
-                    selectedProjectId === item.id && styles.listButtonActive
-                  )}
-                  onClick={() => onSelectProject(item.id)}
-                >
-                  <strong>{item.title}</strong>
-                  <span>{item.status}</span>
-                  <span className={stylex(styles.muted)}>{item.updated_at ?? item.created_at}</span>
-                </button>
-              </li>
-            ))}
-            {projects.length === 0 && !projectsLoading && (
-              <li className={stylex(styles.muted)}>No projects yet.</li>
-            )}
-          </ul>
-        </div>
+  const filteredProjects = projects.filter((item) =>
+    `${item.title} ${item.status}`.toLowerCase().includes(query.search.trim().toLowerCase())
+  );
 
-        <div className={stylex(styles.detail)}>
+  return (
+    <section className={stylex(layout.stack, gap.lg)}>
+      <WorkspaceHeader label="Projects" title="Projects" level={1} />
+      <div className={stylex(styles.layout)}>
+        <Panel
+          title="Project directory"
+          actions={
+            <Button onPress={refreshProjects} isDisabled={projectsLoading}>
+              {projectsLoading ? "Loading…" : "Refresh"}
+            </Button>
+          }
+        >
+          <DataTable
+            label="projects"
+            columns={projectColumns}
+            query={query}
+            onQueryChange={setQuery}
+            page={{
+              query,
+              items: filteredProjects.slice(
+                (query.page - 1) * query.pageSize,
+                query.page * query.pageSize
+              ),
+              total: filteredProjects.length,
+            }}
+            loading={projectsLoading}
+            error={projectsError ?? undefined}
+            onRetry={refreshProjects}
+            getRowId={(item) => item.id}
+            getRowLabel={(item) => item.title}
+            onOpenRow={(item) => onSelectProject(item.id)}
+          />
+        </Panel>
+
+        <Panel title={project?.title ?? "Project details"}>
           {!selectedProjectId && <p className={stylex(styles.muted)}>Select a project.</p>}
           {selectedProjectId && (
             <>
               <div className={stylex(styles.projectHeader)}>
                 <div>
-                  <h3>{project?.title ?? "Project"}</h3>
                   <p className={stylex(styles.muted)}>
                     Record: {project?.commercial_record_uri ?? "n/a"}
                   </p>
                 </div>
-                <button
-                  type="button"
-                  className={stylex(styles.secondaryButton)}
-                  onClick={() => onSelectProject(null)}
-                >
+                <Button type="button" onPress={() => onSelectProject(null)}>
                   Back to list
-                </button>
+                </Button>
               </div>
 
-              {tasksError && <div className={stylex(styles.error)}>{tasksError}</div>}
-              {tasksLoading && <p className={stylex(styles.muted)}>Loading tasks...</p>}
+              {tasksError && <Status tone="danger">{tasksError}</Status>}
+              {tasksLoading && <Status>Loading tasks…</Status>}
 
               {!tasksLoading && (
                 <div className={stylex(styles.tasksSection)}>
@@ -432,7 +371,7 @@ export function ProjectsPanel({
               )}
             </>
           )}
-        </div>
+        </Panel>
       </div>
     </section>
   );
@@ -467,15 +406,13 @@ function TaskGroup({
 }) {
   if (!tasks.length) {
     return (
-      <div className={stylex(styles.taskGroup)}>
-        <h4>{title}</h4>
-        <p className={stylex(styles.muted)}>No tasks.</p>
-      </div>
+      <Section title={title}>
+        <Status>No tasks.</Status>
+      </Section>
     );
   }
   return (
-    <div className={stylex(styles.taskGroup)}>
-      <h4>{title}</h4>
+    <Section title={title}>
       {tasks.map((task) => (
         <TaskRowView
           key={task.id}
@@ -492,7 +429,7 @@ function TaskGroup({
           noteError={noteError}
         />
       ))}
-    </div>
+    </Section>
   );
 }
 
@@ -517,24 +454,20 @@ function TaskGroupCollection({
   noteError: string | null;
 }) {
   return (
-    <div className={stylex(styles.taskGroup)}>
-      <h4>{title}</h4>
+    <Section title={title}>
       {groups.size === 0 && <p className={stylex(styles.muted)}>No tasks.</p>}
       {Array.from(groups.entries()).map(([key, tasks]) => {
         const contextTitle = contextLookup?.[key]?.title;
         return (
-          <div key={key} className={stylex(styles.taskSubgroup)}>
-            <div className={stylex(styles.taskSubgroupTitle)}>
-              <strong>{contextTitle ?? shorten(key)}</strong>
-              {contextTitle && <span className={stylex(styles.muted)}>{shorten(key)}</span>}
-            </div>
+          <Panel key={key} title={contextTitle ?? shorten(key)}>
+            {contextTitle && <span className={stylex(styles.muted)}>{shorten(key)}</span>}
             {tasks.map((task) => (
               <TaskRowView key={task.id} task={task} {...taskProps} />
             ))}
-          </div>
+          </Panel>
         );
       })}
-    </div>
+    </Section>
   );
 }
 
@@ -568,40 +501,33 @@ function TaskRowView({
   const isSaving = statusSaving[task.id];
 
   return (
-    <div className={stylex(styles.taskRow)}>
-      <div className={stylex(styles.taskMain)}>
-        <div>
-          <strong>{task.title}</strong>
-          <div className={stylex(styles.taskMeta)}>
-            <span>{task.template_key}</span>
-          </div>
-        </div>
-        <div className={stylex(styles.taskActions)}>
-          <select
-            value={task.status}
-            onChange={(event) => onStatusChange(task.id, event.target.value)}
-            disabled={isSaving}
-          >
-            {STATUS_OPTIONS.map((status) => (
-              <option key={status} value={status}>
-                {status}
-              </option>
-            ))}
-          </select>
-          <button
-            type="button"
-            className={stylex(styles.secondaryButton)}
-            onClick={() => onToggleNotes(task.id)}
-          >
-            {isExpanded ? "Hide notes" : "Notes"}
-          </button>
-        </div>
+    <Panel title={task.title}>
+      <div className={stylex(styles.taskActions)}>
+        <Select
+          label={`Status for ${task.title}`}
+          value={task.status}
+          onChange={(event) => onStatusChange(task.id, event.target.value)}
+          disabled={isSaving}
+        >
+          {STATUS_OPTIONS.map((status) => (
+            <option key={status} value={status}>
+              {status}
+            </option>
+          ))}
+        </Select>
+        <Button
+          type="button"
+          aria-expanded={Boolean(isExpanded)}
+          onPress={() => onToggleNotes(task.id)}
+        >
+          {isExpanded ? "Hide notes" : "Notes"}
+        </Button>
       </div>
-
+      <div className={stylex(styles.taskMeta)}>{task.template_key}</div>
       {isExpanded && (
         <div className={stylex(styles.taskNotes)}>
-          {notesLoading[task.id] && <p className={stylex(styles.muted)}>Loading notes...</p>}
-          {noteError && <div className={stylex(styles.error)}>{noteError}</div>}
+          {notesLoading[task.id] && <Status>Loading notes…</Status>}
+          {noteError && <Status tone="danger">{noteError}</Status>}
           {notes.length === 0 && !notesLoading[task.id] && (
             <p className={stylex(styles.muted)}>No notes yet.</p>
           )}
@@ -614,7 +540,8 @@ function TaskRowView({
               <p>{note.body}</p>
             </div>
           ))}
-          <textarea
+          <TextArea
+            label={`Add a note to ${task.title}`}
             value={noteDrafts[task.id] ?? ""}
             onChange={(event) =>
               setNoteDrafts((prev) => ({ ...prev, [task.id]: event.target.value }))
@@ -622,12 +549,12 @@ function TaskRowView({
             rows={3}
             placeholder="Add a note..."
           />
-          <button type="button" onClick={() => submitNote(task.id)}>
+          <Button type="button" onPress={() => submitNote(task.id)}>
             Add note
-          </button>
+          </Button>
         </div>
       )}
-    </div>
+    </Panel>
   );
 }
 

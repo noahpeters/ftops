@@ -1,3 +1,4 @@
+import { Button, DataTable, Panel, Status, type TableQuery } from "@from-trees/ui";
 import { useEffect, useRef, useState } from "react";
 import { buildUrl, fetchJson } from "../../lib/api";
 import stylex from "~/lib/stylex";
@@ -14,6 +15,13 @@ const money = (value: number) =>
   new Intl.NumberFormat("en-US", { style: "currency", currency: "USD" }).format(value);
 const margin = (value: number | null) => (value === null ? "—" : `${(value * 100).toFixed(2)}%`);
 export function CostReport({ slug, revision }: { slug: string; revision: number }) {
+  const [query, setQuery] = useState<TableQuery>({
+    search: "",
+    filters: {},
+    sort: null,
+    page: 1,
+    pageSize: 25,
+  });
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [bundle, setBundle] = useState<Bundle | null>(null);
@@ -55,63 +63,92 @@ export function CostReport({ slug, revision }: { slug: string; revision: number 
     }
   };
   return (
-    <section className={stylex(styles.card)}>
-      <h3 className={stylex(styles.cardTitle)}>Cost / price report</h3>
+    <Panel title="Cost / price report">
       <p className={stylex(styles.footnote)}>
         Internal estimate in USD using current rates. Includes selected option costs, cabinet
         prices, costs, profit and profit margin. Shared material purchases and overhead are
         allocated; exclusions and assumptions are included in the CSV.
       </p>
-      <button
-        className={stylex(styles.button, styles.controlButton, styles.focus)}
-        disabled={busy}
-        onClick={() => void download()}
-      >
+      <Button isDisabled={busy} onPress={() => void download()}>
         {busy ? "Preparing report…" : "Download cost / price report (CSV)"}
-      </button>
-      {error && <p role="alert">{error}</p>}
+      </Button>
+      {error && <Status tone="danger">{error}</Status>}
       {bundle && (
         <>
-          <p role="status">
+          <Status tone="success">
             Report downloaded · Rates updated {new Date(bundle.ratesUpdatedAt).toLocaleString()}
-          </p>
-          <div className={stylex(styles.tableScroll)}>
-            <table className={stylex(styles.table)}>
-              <thead>
-                <tr>
-                  {["Cabinet", "Cost", "Price", "Profit", "Profit margin"].map((label) => (
-                    <th key={label} className={stylex(styles.th)}>
-                      {label}
-                    </th>
-                  ))}
-                </tr>
-              </thead>
-              <tbody>
-                {bundle.report.cabinets.map((cabinet) => (
-                  <tr key={cabinet.id}>
-                    <td className={stylex(styles.td)}>
-                      {cabinet.kind} · {cabinet.id}
-                    </td>
-                    <td className={stylex(styles.td)}>{money(cabinet.cost)}</td>
-                    <td className={stylex(styles.td)}>{money(cabinet.price)}</td>
-                    <td className={stylex(styles.td)}>{money(cabinet.profit)}</td>
-                    <td className={stylex(styles.td)}>{margin(cabinet.profitMargin)}</td>
-                  </tr>
-                ))}
-              </tbody>
-              <tfoot>
-                <tr>
-                  <th className={stylex(styles.th)}>Project total</th>
-                  <td className={stylex(styles.td)}>{money(bundle.report.totals.cost)}</td>
-                  <td className={stylex(styles.td)}>{money(bundle.report.totals.price)}</td>
-                  <td className={stylex(styles.td)}>{money(bundle.report.totals.profit)}</td>
-                  <td className={stylex(styles.td)}>{margin(bundle.report.totals.profitMargin)}</td>
-                </tr>
-              </tfoot>
-            </table>
-          </div>
+          </Status>
+          <DataTable
+            label="Cabinet costs"
+            query={query}
+            onQueryChange={setQuery}
+            page={{
+              query,
+              total: bundle.report.cabinets.filter((cabinet) =>
+                `${cabinet.kind} ${cabinet.id}`
+                  .toLowerCase()
+                  .includes(query.search.trim().toLowerCase())
+              ).length,
+              items: bundle.report.cabinets
+                .filter((cabinet) =>
+                  `${cabinet.kind} ${cabinet.id}`
+                    .toLowerCase()
+                    .includes(query.search.trim().toLowerCase())
+                )
+                .slice((query.page - 1) * query.pageSize, query.page * query.pageSize),
+            }}
+            getRowId={(cabinet) => cabinet.id}
+            getRowLabel={(cabinet) => `${cabinet.kind} ${cabinet.id}`}
+            columns={[
+              {
+                id: "cabinet",
+                label: "Cabinet",
+                kind: "text",
+                value: (cabinet) => `${cabinet.kind} · ${cabinet.id}`,
+              },
+              {
+                id: "cost",
+                label: "Cost",
+                kind: "money",
+                currency: "USD",
+                value: (cabinet) => cabinet.cost,
+              },
+              {
+                id: "price",
+                label: "Price",
+                kind: "money",
+                currency: "USD",
+                value: (cabinet) => cabinet.price,
+              },
+              {
+                id: "profit",
+                label: "Profit",
+                kind: "money",
+                currency: "USD",
+                value: (cabinet) => cabinet.profit,
+              },
+              {
+                id: "margin",
+                label: "Profit margin",
+                kind: "text",
+                value: (cabinet) => margin(cabinet.profitMargin),
+              },
+            ]}
+          />
+          <Panel title="Project total">
+            <dl>
+              <dt>Cost</dt>
+              <dd>{money(bundle.report.totals.cost)}</dd>
+              <dt>Price</dt>
+              <dd>{money(bundle.report.totals.price)}</dd>
+              <dt>Profit</dt>
+              <dd>{money(bundle.report.totals.profit)}</dd>
+              <dt>Profit margin</dt>
+              <dd>{margin(bundle.report.totals.profitMargin)}</dd>
+            </dl>
+          </Panel>
         </>
       )}
-    </section>
+    </Panel>
   );
 }

@@ -1,13 +1,12 @@
 "use client";
 
 import { QuoSmsMappings } from "./QuoSmsMappings";
-
-import { Button } from "@from-trees/ui";
+import { color, metrics } from "@from-trees/ui/tokens.stylex";
+import { Button, Panel, Section, Select, Status, TextInput, WorkspaceHeader } from "@from-trees/ui";
 import { useNavigate } from "react-router";
 import { websiteAnalyticsPath } from "../analytics/model";
 import { useCallback, useEffect, useState } from "react";
 import stylex from "~/lib/stylex";
-import { colors, radius } from "../../theme/tokens.stylex";
 import {
   createIntegration,
   deleteIntegration,
@@ -42,7 +41,7 @@ const styles = stylex.create({
     padding: { default: "24px 32px", "@media (max-width: 640px)": "12px 4px" },
   },
   muted: {
-    color: colors.textSubtle,
+    color: color.muted,
   },
   panelSub: {
     marginTop: "16px",
@@ -68,28 +67,28 @@ const styles = stylex.create({
     marginTop: "10px",
   },
   error: {
-    color: colors.errorText,
+    color: color.danger,
   },
   tableWrap: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
+    border: `1px solid ${color.border}`,
+    borderRadius: metrics.radius,
     overflowX: "auto",
   },
   secondaryButton: {
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
+    border: `1px solid ${color.border}`,
+    backgroundColor: color.surface,
+    color: color.ink,
     padding: "6px 10px",
-    borderRadius: radius.sm,
+    borderRadius: metrics.radius,
     cursor: "pointer",
     marginLeft: "6px",
   },
   dangerButton: {
-    border: `1px solid ${colors.errorText}`,
-    backgroundColor: colors.errorBg,
-    color: colors.errorText,
+    border: `1px solid ${color.danger}`,
+    backgroundColor: color.dangerSurface,
+    color: color.danger,
     padding: "6px 10px",
-    borderRadius: radius.sm,
+    borderRadius: metrics.radius,
     cursor: "pointer",
     marginLeft: "6px",
   },
@@ -308,7 +307,7 @@ export function IntegrationsPanel({
 
   return (
     <section className={stylex(styles.panel)}>
-      <h2>Integrations</h2>
+      <WorkspaceHeader label="Integrations" title="Integrations" level={1} />
       <p className={stylex(styles.muted)}>
         Webhook endpoints:
         <br />
@@ -319,20 +318,20 @@ export function IntegrationsPanel({
         Quo: shown per integration below (the URL includes its non-secret integration ID)
       </p>
 
-      <div className={stylex(styles.panelSub)}>
-        <h3>QuickBooks connection</h3>
+      <Panel title="QuickBooks connection">
         <div className={stylex(styles.actions)}>
-          <select
+          <Select
+            label="QuickBooks environment"
             value={environment}
             onChange={(event) => setEnvironment(event.target.value as "sandbox" | "production")}
           >
             {ENVIRONMENTS.map((item) => (
               <option key={item}>{item}</option>
             ))}
-          </select>
-          <button type="button" onClick={connectQbo}>
+          </Select>
+          <Button type="button" onPress={connectQbo}>
             Connect or reconnect QuickBooks
-          </button>
+          </Button>
         </div>
         {qboConnections.length === 0 && (
           <p className={stylex(styles.muted)}>QuickBooks is disconnected.</p>
@@ -356,42 +355,36 @@ export function IntegrationsPanel({
               </p>
             )}
             <div className={stylex(styles.actions)}>
-              <button
+              <Button
                 type="button"
-                onClick={() => bootstrapQbo(connection.id)}
-                disabled={!connection.is_active}
+                onPress={() => bootstrapQbo(connection.id)}
+                isDisabled={!connection.is_active}
               >
                 Start or resume bootstrap
-              </button>
-              <button
-                type="button"
-                className={stylex(styles.dangerButton)}
-                onClick={() => disconnectQbo(connection.id)}
-              >
+              </Button>
+              <Button type="button" variant="danger" onPress={() => disconnectQbo(connection.id)}>
                 Disconnect
-              </button>
+              </Button>
             </div>
           </div>
         ))}
-      </div>
+      </Panel>
 
-      <div className={stylex(styles.panelSub)}>
-        <h3>Create Integration</h3>
+      <Panel title="Create integration">
         <div className={stylex(styles.formGrid)}>
           <div className={stylex(styles.formRow)}>
-            <label>Workspace</label>
-            <select value={workspaceId ?? ""} onChange={() => undefined} disabled>
+            <Select label="Workspace" value={workspaceId ?? ""} onChange={() => undefined} disabled>
               {workspaces.map((workspace) => (
                 <option key={workspace.id} value={workspace.id}>
                   {workspace.name}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           {provider === "quo" && (
             <div className={stylex(styles.formRow)}>
-              <label>Quo webhook signing secret</label>
-              <input
+              <TextInput
+                label="Quo webhook signing secret"
                 type="password"
                 value={quoWebhookSecret}
                 onChange={(event) => setQuoWebhookSecret(event.target.value)}
@@ -400,8 +393,8 @@ export function IntegrationsPanel({
             </div>
           )}
           <div className={stylex(styles.formRow)}>
-            <label>Provider</label>
-            <select
+            <Select
+              label="Provider"
               value={provider}
               onChange={(event) =>
                 setProvider(event.target.value as "shopify" | "qbo" | "quo" | "website")
@@ -412,13 +405,13 @@ export function IntegrationsPanel({
                   {item.label}
                 </option>
               ))}
-            </select>
+            </Select>
           </div>
           {provider !== "quo" && (
             <>
               <div className={stylex(styles.formRow)}>
-                <label>Environment</label>
-                <select
+                <Select
+                  label="Environment"
                   value={environment}
                   onChange={(event) =>
                     setEnvironment(event.target.value as "sandbox" | "production")
@@ -429,13 +422,11 @@ export function IntegrationsPanel({
                       {item}
                     </option>
                   ))}
-                </select>
+                </Select>
               </div>
               <div className={stylex(styles.formRow)}>
-                <label>
-                  {provider === "website" ? "Source website domain" : "External account ID"}
-                </label>
-                <input
+                <TextInput
+                  label={provider === "website" ? "Source website domain" : "External account ID"}
                   aria-label={
                     provider === "website" ? "Source website domain" : "External account ID"
                   }
@@ -453,8 +444,8 @@ export function IntegrationsPanel({
             </>
           )}
           <div className={stylex(styles.formRow)}>
-            <label>Display name</label>
-            <input
+            <TextInput
+              label="Display name"
               value={displayName}
               onChange={(event) => setDisplayName(event.target.value)}
               placeholder="Optional label"
@@ -462,14 +453,14 @@ export function IntegrationsPanel({
           </div>
           {provider !== "website" && (
             <div className={stylex(styles.formRow)}>
-              <label>
-                {provider === "shopify"
-                  ? "Webhook secret"
-                  : provider === "qbo"
-                    ? "Webhook verifier token"
-                    : "Quo API key"}
-              </label>
-              <input
+              <TextInput
+                label={
+                  provider === "shopify"
+                    ? "Webhook secret"
+                    : provider === "qbo"
+                      ? "Webhook verifier token"
+                      : "Quo API key"
+                }
                 type="password"
                 autoComplete="new-password"
                 value={secretValue}
@@ -480,34 +471,33 @@ export function IntegrationsPanel({
           )}
         </div>
         <div className={stylex(styles.actions)}>
-          <button
+          <Button
             type="button"
-            onClick={submitIntegration}
-            disabled={saving || rotatingId !== null}
+            onPress={submitIntegration}
+            isDisabled={saving || rotatingId !== null}
           >
             {saving ? "Saving…" : "Save integration"}
-          </button>
+          </Button>
         </div>
-        {error && <div className={stylex(styles.error)}>{error}</div>}
-      </div>
+        {error && <Status tone="danger">{error}</Status>}
+      </Panel>
 
       {issuedCredential && (
-        <section className={stylex(styles.panelSub)} aria-label="Website intake credential">
-          <h3>Credential for {issuedCredential.domain}</h3>
+        <Panel title={`Credential for ${issuedCredential.domain}`}>
           <p>
             Copy this credential into your website’s server settings. It is shown only here; ftops
             does not display it again after you leave this page.
           </p>
-          <input
-            className={stylex(styles.credentialInput)}
+          <TextInput
+            label="Generated intake credential"
             aria-label="Generated intake credential"
             readOnly
             value={issuedCredential.value}
           />
           <div className={stylex(styles.actions)}>
-            <button
+            <Button
               type="button"
-              onClick={async () => {
+              onPress={async () => {
                 try {
                   await navigator.clipboard.writeText(issuedCredential.value);
                   setCopied(true);
@@ -517,185 +507,166 @@ export function IntegrationsPanel({
               }}
             >
               {copied ? "Copied" : "Copy credential"}
-            </button>
-            <button type="button" onClick={() => setIssuedCredential(null)}>
+            </Button>
+            <Button type="button" onPress={() => setIssuedCredential(null)}>
               Dismiss
-            </button>
+            </Button>
           </div>
           <p>
             Intake endpoint:{" "}
             <code>{`https://api.from-trees.com/website-intake/${issuedCredential.id}`}</code>
           </p>
-        </section>
+        </Panel>
       )}
-      <div className={stylex(styles.panelSub)}>
-        <h3>Existing Integrations</h3>
-        {loading && <p className={stylex(styles.muted)}>Loading...</p>}
-        {integrations.length === 0 && !loading && <p className={stylex(styles.muted)}>None yet.</p>}
-        <div className={stylex(styles.tableWrap)}>
-          <table>
-            <thead>
-              <tr>
-                <th>Provider</th>
-                <th>Env</th>
-                <th>Account / website</th>
-                <th>Name</th>
-                <th>Active</th>
-                <th>Secrets</th>
-                <th>Actions</th>
-              </tr>
-            </thead>
-            <tbody>
-              {integrations.map((integration) => (
-                <tr key={integration.id}>
-                  <td>{integration.provider}</td>
-                  <td>{integration.environment}</td>
-                  <td>
-                    {integration.provider === "website" ? (
-                      <>
-                        <input
-                          aria-label={`Source website domain for ${integration.external_account_id}`}
-                          value={domainUpdate[integration.id] ?? integration.external_account_id}
-                          onChange={(event) =>
-                            setDomainUpdate((prev) => ({
-                              ...prev,
-                              [integration.id]: event.target.value,
-                            }))
-                          }
-                        />
-                        <button
-                          type="button"
-                          disabled={
-                            domainUpdate[integration.id] === undefined ||
-                            domainUpdate[integration.id] === integration.external_account_id
-                          }
-                          onClick={() => saveDomain(integration)}
-                        >
-                          Save domain
-                        </button>
-                      </>
-                    ) : (
-                      integration.external_account_id
-                    )}
-                  </td>
-                  <td>{integration.display_name ?? "-"}</td>
-                  <td>{integration.is_active ? "yes" : "no"}</td>
-                  <td>
-                    {integration.provider !== "website" && (
-                      <input
-                        value={secretUpdate[integration.id] ?? ""}
-                        onChange={(event) =>
-                          setSecretUpdate((prev) => ({
-                            ...prev,
-                            [integration.id]: event.target.value,
-                          }))
-                        }
-                        placeholder={
-                          integration.provider === "quo" ? "Replace API key" : "Replace secret"
-                        }
-                      />
-                    )}
-                    {integration.provider === "website" && (
-                      <div>
-                        <code>{`https://api.from-trees.com/website-intake/${integration.id}`}</code>
-                      </div>
-                    )}
-                    {integration.provider === "quo" && (
-                      <>
-                        <br />
-                        <input
-                          type="password"
-                          value={quoWebhookSecretUpdate[integration.id] ?? ""}
-                          onChange={(event) =>
-                            setQuoWebhookSecretUpdate((prev) => ({
-                              ...prev,
-                              [integration.id]: event.target.value,
-                            }))
-                          }
-                          placeholder="Replace webhook signing secret"
-                        />
-                        <br />
-                        <small>
-                          <code>{`https://api.from-trees.com/ingest/quo/${integration.id}/webhook`}</code>
-                        </small>
-                        <br />
-                        <small>
-                          Conversation sync:{" "}
-                          {integration.quo_conversations_sync_error
-                            ? `Error: ${integration.quo_conversations_sync_error}`
-                            : (integration.quo_conversations_last_synced_at ?? "Not run yet")}
-                        </small>
-                      </>
-                    )}
-                  </td>
-                  <td>
-                    {integration.id === websiteIntegrationId && (
-                      <Button
-                        variant="ghost"
-                        icon="view"
-                        onPress={() => navigate(websiteAnalyticsPath(integration.id))}
-                      >
-                        Website analytics
-                      </Button>
-                    )}
-                    {integration.provider === "website" ? (
-                      <>
-                        <button
-                          type="button"
-                          disabled={saving || rotatingId !== null}
-                          onClick={() => regenerateCredential(integration)}
-                        >
-                          {rotatingId === integration.id
-                            ? "Generating…"
-                            : "Generate new credential"}
-                        </button>
-                        <small>
-                          Replaces the current credential immediately. Update your website’s server
-                          settings afterward.
-                        </small>
-                      </>
-                    ) : (
-                      <button type="button" onClick={() => saveSecrets(integration)}>
-                        Save secret
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className={stylex(styles.secondaryButton)}
-                      onClick={() => toggleActive(integration)}
-                    >
-                      {integration.is_active ? "Disable" : "Enable"}
-                    </button>
-                    {integration.provider === "quo" && (
-                      <QuoSmsMappings
-                        workspaceId={integration.workspace_id}
-                        integrationId={integration.id}
-                      />
-                    )}
-                    {integration.provider === "quo" && (
-                      <button
-                        type="button"
-                        className={stylex(styles.secondaryButton)}
-                        disabled={!integration.is_active || syncingQuoId === integration.id}
-                        onClick={() => syncQuo(integration.id)}
-                      >
-                        {syncingQuoId === integration.id ? "Syncing…" : "Sync conversations"}
-                      </button>
-                    )}
-                    <button
-                      type="button"
-                      className={stylex(styles.dangerButton)}
-                      onClick={() => removeIntegration(integration.id)}
-                    >
-                      Delete
-                    </button>
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
-      </div>
+      <Panel title="Existing integrations">
+        {loading && <Status>Loading integrations…</Status>}
+        {integrations.length === 0 && !loading && <Status>No integrations yet.</Status>}
+        {integrations.map((integration) => (
+          <Section
+            key={integration.id}
+            title={`${integration.display_name ?? integration.external_account_id} · ${integration.provider} · ${integration.environment}`}
+          >
+            <div>
+              {integration.provider === "website" ? (
+                <>
+                  <TextInput
+                    aria-label={`Source website domain for ${integration.external_account_id}`}
+                    value={domainUpdate[integration.id] ?? integration.external_account_id}
+                    onChange={(event) =>
+                      setDomainUpdate((prev) => ({
+                        ...prev,
+                        [integration.id]: event.target.value,
+                      }))
+                    }
+                  />
+                  <Button
+                    type="button"
+                    isDisabled={
+                      domainUpdate[integration.id] === undefined ||
+                      domainUpdate[integration.id] === integration.external_account_id
+                    }
+                    onPress={() => saveDomain(integration)}
+                  >
+                    Save domain
+                  </Button>
+                </>
+              ) : (
+                integration.external_account_id
+              )}
+            </div>
+            <div>{integration.display_name ?? "-"}</div>
+            <div>{integration.is_active ? "yes" : "no"}</div>
+            <div>
+              {integration.provider !== "website" && (
+                <TextInput
+                  label={`Replacement secret for ${integration.display_name ?? integration.external_account_id}`}
+                  type="password"
+                  autoComplete="new-password"
+                  value={secretUpdate[integration.id] ?? ""}
+                  onChange={(event) =>
+                    setSecretUpdate((prev) => ({
+                      ...prev,
+                      [integration.id]: event.target.value,
+                    }))
+                  }
+                  placeholder={
+                    integration.provider === "quo" ? "Replace API key" : "Replace secret"
+                  }
+                />
+              )}
+              {integration.provider === "website" && (
+                <div>
+                  <code>{`https://api.from-trees.com/website-intake/${integration.id}`}</code>
+                </div>
+              )}
+              {integration.provider === "quo" && (
+                <>
+                  <br />
+                  <TextInput
+                    label={`Replacement webhook signing secret for ${integration.display_name ?? integration.external_account_id}`}
+                    type="password"
+                    value={quoWebhookSecretUpdate[integration.id] ?? ""}
+                    onChange={(event) =>
+                      setQuoWebhookSecretUpdate((prev) => ({
+                        ...prev,
+                        [integration.id]: event.target.value,
+                      }))
+                    }
+                    placeholder="Replace webhook signing secret"
+                  />
+                  <br />
+                  <small>
+                    <code>{`https://api.from-trees.com/ingest/quo/${integration.id}/webhook`}</code>
+                  </small>
+                  <br />
+                  <small>
+                    Conversation sync:{" "}
+                    {integration.quo_conversations_sync_error
+                      ? `Error: ${integration.quo_conversations_sync_error}`
+                      : (integration.quo_conversations_last_synced_at ?? "Not run yet")}
+                  </small>
+                </>
+              )}
+            </div>
+            <div>
+              {integration.id === websiteIntegrationId && (
+                <Button
+                  variant="ghost"
+                  icon="view"
+                  onPress={() => navigate(websiteAnalyticsPath(integration.id))}
+                >
+                  Website analytics
+                </Button>
+              )}
+              {integration.provider === "website" ? (
+                <>
+                  <Button
+                    type="button"
+                    isDisabled={saving || rotatingId !== null}
+                    onPress={() => regenerateCredential(integration)}
+                  >
+                    {rotatingId === integration.id ? "Generating…" : "Generate new credential"}
+                  </Button>
+                  <small>
+                    Replaces the current credential immediately. Update your website’s server
+                    settings afterward.
+                  </small>
+                </>
+              ) : (
+                <Button type="button" onPress={() => saveSecrets(integration)}>
+                  Save secret
+                </Button>
+              )}
+              <Button type="button" variant="secondary" onPress={() => toggleActive(integration)}>
+                {integration.is_active ? "Disable" : "Enable"}
+              </Button>
+              {integration.provider === "quo" && (
+                <QuoSmsMappings
+                  workspaceId={integration.workspace_id}
+                  integrationId={integration.id}
+                />
+              )}
+              {integration.provider === "quo" && (
+                <Button
+                  type="button"
+                  variant="secondary"
+                  isDisabled={!integration.is_active || syncingQuoId === integration.id}
+                  onPress={() => syncQuo(integration.id)}
+                >
+                  {syncingQuoId === integration.id ? "Syncing…" : "Sync conversations"}
+                </Button>
+              )}
+              <Button
+                type="button"
+                variant="danger"
+                onPress={() => removeIntegration(integration.id)}
+              >
+                Delete
+              </Button>
+            </div>
+          </Section>
+        ))}
+      </Panel>
     </section>
   );
 }

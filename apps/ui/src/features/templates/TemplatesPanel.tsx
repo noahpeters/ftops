@@ -2,7 +2,23 @@
 
 import { useCallback, useEffect, useMemo, useState } from "react";
 import stylex from "~/lib/stylex";
-import { colors } from "../../theme/tokens.stylex";
+import {
+  Badge,
+  Button,
+  Dialog,
+  DataTable,
+  Panel,
+  Section,
+  Select,
+  Status,
+  Switch,
+  TextArea,
+  TextInput,
+  WorkspaceHeader,
+  type TableColumn,
+  type TableQuery,
+} from "@from-trees/ui";
+import { color } from "@from-trees/ui/tokens.stylex";
 import { JsonView } from "../../components/JsonView";
 import {
   createRule,
@@ -20,6 +36,33 @@ const EMPTY_RULE_JSON = '{\n  "attach_to": "project"\n}';
 
 const TEMPLATE_KINDS = ["task", "checklist", "milestone"] as const;
 
+const templateColumns: TableColumn<TemplateListItem>[] = [
+  {
+    id: "title",
+    label: "Template",
+    kind: "text",
+    value: (item) => item.title,
+    metadata: (item) => item.key,
+  },
+  { id: "kind", label: "Kind", kind: "text", value: (item) => item.kind },
+  {
+    id: "scope",
+    label: "Scope",
+    kind: "text",
+    value: (item) =>
+      `${item.scope}${item.category_key ? ` · ${item.category_key}` : ""}${item.deliverable_key ? `/${item.deliverable_key}` : ""}`,
+  },
+  {
+    id: "active",
+    label: "Status",
+    kind: "status",
+    value: (item) => ({
+      label: item.is_active ? "Active" : "Inactive",
+      tone: item.is_active ? "success" : "neutral",
+    }),
+  },
+];
+
 const styles = stylex.create({
   panel: {
     display: "flex",
@@ -32,82 +75,19 @@ const styles = stylex.create({
     gap: "12px",
     flexWrap: "wrap",
   },
-  search: {
-    display: "flex",
-    flexWrap: "wrap",
-    alignItems: "center",
-    gap: "8px",
-  },
   actions: {
     display: "flex",
     alignItems: "center",
     gap: "8px",
     flexWrap: "wrap",
   },
-  error: {
-    color: colors.errorText,
-  },
-  empty: {
-    color: colors.textSubtle,
-  },
   layout: {
     display: "grid",
     gridTemplateColumns: {
-      default: "320px minmax(0, 1fr)",
+      default: "minmax(0, 1fr) minmax(0, 2fr)",
       "@media (max-width: 960px)": "minmax(0, 1fr)",
     },
     gap: "16px",
-  },
-  list: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: "8px",
-    padding: "12px",
-    backgroundColor: colors.surface,
-    display: "flex",
-    flexDirection: "column",
-    gap: "8px",
-  },
-  listHeader: {
-    fontWeight: 600,
-  },
-  listItem: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: "8px",
-    padding: "10px",
-    backgroundColor: colors.surfaceAlt,
-    textAlign: "left",
-    cursor: "pointer",
-  },
-  listItemActive: {
-    borderColor: colors.accent,
-    backgroundColor: colors.surfaceStrong,
-  },
-  templateKey: {
-    fontWeight: 600,
-  },
-  templateMeta: {
-    display: "flex",
-    gap: "6px",
-    flexWrap: "wrap",
-    fontSize: "12px",
-    color: colors.textMuted,
-  },
-  statusOn: {
-    color: colors.successText,
-    fontWeight: 600,
-  },
-  statusOff: {
-    color: colors.errorText,
-    fontWeight: 600,
-  },
-  detail: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: "8px",
-    padding: "12px",
-    backgroundColor: colors.surface,
-    display: "flex",
-    flexDirection: "column",
-    gap: "12px",
   },
   detailHeader: {
     display: "flex",
@@ -117,101 +97,33 @@ const styles = stylex.create({
   },
   urlHint: {
     fontSize: "12px",
-    color: colors.textSubtle,
-  },
-  panelSub: {
-    marginTop: "8px",
-    display: "flex",
-    flexDirection: "column",
-    gap: "12px",
+    color: color.muted,
   },
   formGrid: {
     display: "grid",
     gap: "12px",
   },
-  checkbox: {
-    display: "inline-flex",
-    gap: "6px",
-    alignItems: "center",
-  },
   advanced: {
-    border: `1px dashed ${colors.border}`,
+    border: `1px dashed ${color.border}`,
     borderRadius: "8px",
     padding: "10px",
-  },
-  dangerButton: {
-    border: `1px solid ${colors.errorText}`,
-    backgroundColor: colors.errorBg,
-    color: colors.errorText,
-    padding: "6px 10px",
-    borderRadius: "8px",
-    cursor: "pointer",
-  },
-  secondaryButton: {
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
-    padding: "6px 10px",
-    borderRadius: "8px",
-    cursor: "pointer",
   },
   ruleCreate: {
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${color.border}`,
     borderRadius: "8px",
     padding: "10px",
-    backgroundColor: colors.surfaceAlt,
-  },
-  full: {
-    display: "flex",
-    flexDirection: "column",
-    gap: "6px",
+    backgroundColor: color.subtle,
   },
   rulesList: {
     display: "flex",
     flexDirection: "column",
     gap: "10px",
   },
-  ruleCard: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: "8px",
-    padding: "10px",
-    backgroundColor: colors.surface,
-  },
-  ruleHeader: {
-    display: "flex",
-    flexWrap: "wrap",
-    gap: "8px",
-    alignItems: "center",
-    marginBottom: "8px",
-  },
-  badge: {
-    padding: "2px 6px",
-    borderRadius: "8px",
-    fontSize: "11px",
-    backgroundColor: colors.neutralBg,
-    color: colors.neutralText,
-  },
   jsonBlock: {
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${color.border}`,
     borderRadius: "8px",
     padding: "10px",
-    backgroundColor: colors.surfaceAlt,
-  },
-  modalBackdrop: {
-    position: "fixed",
-    inset: 0,
-    backgroundColor: "rgba(43, 33, 24, 0.45)",
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "center",
-    padding: "24px",
-  },
-  modal: {
-    backgroundColor: colors.surface,
-    borderRadius: "8px",
-    padding: "20px",
-    border: `1px solid ${colors.border}`,
-    width: "min(640px, 100%)",
+    backgroundColor: color.subtle,
   },
 });
 
@@ -270,9 +182,20 @@ export function TemplatesPanel({
   const [templateDetailState, setTemplateDetailState] = useState<TemplateDetailState>({});
   const [templateDetailLoading, setTemplateDetailLoading] = useState(false);
   const [actionError, setActionError] = useState<string | null>(null);
+  const [deleteTarget, setDeleteTarget] = useState<{
+    templateKey: string;
+    rule?: TemplateRule;
+  } | null>(null);
 
   const [selectedTemplateKey, setSelectedTemplateKey] = useState<string>("");
-  const [searchTerm, setSearchTerm] = useState<string>("");
+  const [query, setQuery] = useState<TableQuery>({
+    search: "",
+    filters: {},
+    sort: null,
+    page: 1,
+    pageSize: 10,
+  });
+  const searchTerm = query.search;
 
   const [templateForm, setTemplateForm] = useState<TemplateFormState>({
     title: "",
@@ -570,7 +493,7 @@ export function TemplatesPanel({
       setActionError("Select a workspace to delete templates.");
       return;
     }
-    if (!confirm(`Delete template ${templateDetail.template.key}?`)) {
+    if (deleteTarget?.templateKey !== templateDetail.template.key) {
       return;
     }
     setDeletingTemplate(true);
@@ -582,6 +505,7 @@ export function TemplatesPanel({
       return;
     }
 
+    setDeleteTarget(null);
     setTemplateDetailState({});
     updateSelectedTemplateKey("");
     await refreshTemplates();
@@ -683,7 +607,10 @@ export function TemplatesPanel({
       setActionError("Select a workspace to manage rules.");
       return;
     }
-    if (!confirm(`Delete rule ${rule.id}?`)) {
+    if (
+      deleteTarget?.templateKey !== templateDetail.template.key ||
+      deleteTarget.rule?.id !== rule.id
+    ) {
       return;
     }
     setDeletingRuleId(rule.id);
@@ -696,6 +623,7 @@ export function TemplatesPanel({
       return;
     }
 
+    setDeleteTarget(null);
     await loadTemplateDetail(templateDetail.template.key);
     setDeletingRuleId(null);
   }
@@ -709,69 +637,46 @@ export function TemplatesPanel({
 
   return (
     <div className={stylex(styles.panel)}>
+      <WorkspaceHeader label="Templates" title="Templates" level={1} />
       <div className={stylex(styles.toolbar)}>
-        <div className={stylex(styles.search)}>
-          <label htmlFor="template-search">Search templates</label>
-          <input
-            id="template-search"
-            type="text"
-            placeholder="Filter by key, title, scope"
-            value={searchTerm}
-            onChange={(event) => setSearchTerm(event.target.value)}
-          />
-        </div>
         <div className={stylex(styles.actions)}>
-          <button type="button" onClick={refreshTemplates} disabled={templatesLoading}>
+          <Button type="button" onPress={refreshTemplates} isDisabled={templatesLoading}>
             {templatesLoading ? "Refreshing..." : "Refresh"}
-          </button>
-          <button type="button" onClick={() => setShowNewTemplateModal(true)}>
+          </Button>
+          <Button type="button" onPress={() => setShowNewTemplateModal(true)}>
             New Template
-          </button>
+          </Button>
         </div>
       </div>
 
-      {templatesState.error && <div className={stylex(styles.error)}>{templatesState.error}</div>}
-
-      {actionError && <div className={stylex(styles.error)}>{actionError}</div>}
+      {actionError && <Status tone="danger">{actionError}</Status>}
 
       <div className={stylex(styles.layout)}>
-        <div className={stylex(styles.list)}>
-          <div className={stylex(styles.listHeader)}>
-            <strong>Templates</strong>
-            <span>{filteredTemplates.length} shown</span>
-          </div>
-          {filteredTemplates.length === 0 && (
-            <div className={stylex(styles.empty)}>No templates found.</div>
-          )}
-          {filteredTemplates.map((template) => {
-            const isSelected = template.key === selectedTemplateKey;
-            return (
-              <button
-                key={template.key}
-                type="button"
-                className={stylex(styles.listItem, isSelected && styles.listItemActive)}
-                onClick={() => updateSelectedTemplateKey(template.key)}
-              >
-                <div className={stylex(styles.templateKey)}>{template.key}</div>
-                <div className={stylex(styles.templateMeta)}>
-                  <span>{template.title}</span>
-                  <span>
-                    {template.kind} · {template.scope}
-                    {template.category_key ? ` · ${template.category_key}` : ""}
-                    {template.deliverable_key ? `/${template.deliverable_key}` : ""}
-                  </span>
-                  <span className={stylex(template.is_active ? styles.statusOn : styles.statusOff)}>
-                    {template.is_active ? "active" : "inactive"}
-                  </span>
-                </div>
-              </button>
-            );
-          })}
-        </div>
+        <Panel title="Template directory">
+          <DataTable
+            label="templates"
+            columns={templateColumns}
+            query={query}
+            onQueryChange={setQuery}
+            page={{
+              query,
+              items: filteredTemplates.slice(
+                (query.page - 1) * query.pageSize,
+                query.page * query.pageSize
+              ),
+              total: filteredTemplates.length,
+            }}
+            getRowId={(item) => item.key}
+            getRowLabel={(item) => item.title}
+            onOpenRow={(item) => updateSelectedTemplateKey(item.key)}
+            loading={templatesLoading}
+            error={templatesState.error}
+            onRetry={refreshTemplates}
+          />
+        </Panel>
 
-        <div className={stylex(styles.detail)}>
+        <Panel title="Template editor">
           <div className={stylex(styles.detailHeader)}>
-            <strong>Template Editor</strong>
             {templateDetailState.status !== undefined && (
               <span className={stylex(styles.urlHint)}>
                 Status {templateDetailState.status} · {templateDetailState.durationMs}ms
@@ -779,131 +684,114 @@ export function TemplatesPanel({
             )}
           </div>
 
-          {templateDetailLoading && (
-            <div className={stylex(styles.empty)}>Loading template details...</div>
-          )}
+          {templateDetailLoading && <Status>Loading template details...</Status>}
 
-          {templateDetailState.error && (
-            <div className={stylex(styles.error)}>{templateDetailState.error}</div>
-          )}
+          {templateDetailState.error && <Status tone="danger">{templateDetailState.error}</Status>}
 
-          {!templateDetail && !templateDetailLoading && (
-            <div className={stylex(styles.empty)}>Select a template to edit.</div>
-          )}
+          {!templateDetail && !templateDetailLoading && <Status>Select a template to edit.</Status>}
 
           {templateDetail && (
             <>
-              <section className={stylex(styles.panelSub)}>
-                <h3>Template</h3>
+              <Section title="Template">
                 <div className={stylex(styles.formGrid)}>
-                  <label>
-                    Key
-                    <input type="text" value={templateDetail.template.key} disabled />
-                  </label>
-                  <label>
-                    Title
-                    <input
-                      type="text"
-                      value={templateForm.title}
-                      onChange={(event) =>
-                        setTemplateForm((prev) => ({
-                          ...prev,
-                          title: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <label>
-                    Kind
-                    <select
-                      value={templateForm.kind}
-                      onChange={(event) =>
-                        setTemplateForm((prev) => ({
-                          ...prev,
-                          kind: event.target.value,
-                        }))
-                      }
-                    >
-                      {TEMPLATE_KINDS.map((kind) => (
-                        <option key={kind} value={kind}>
-                          {kind}
-                        </option>
-                      ))}
-                    </select>
-                  </label>
-                  <label>
-                    Scope
-                    <select
-                      value={templateForm.scope}
-                      onChange={(event) =>
-                        setTemplateForm((prev) => ({
-                          ...prev,
-                          scope: event.target.value,
-                        }))
-                      }
-                    >
-                      <option value="project">project</option>
-                      <option value="shared">shared</option>
-                      <option value="deliverable">deliverable</option>
-                    </select>
-                  </label>
-                  <label>
-                    Category Key
-                    <input
-                      type="text"
-                      value={templateForm.category_key}
-                      onChange={(event) =>
-                        setTemplateForm((prev) => ({
-                          ...prev,
-                          category_key: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <label>
-                    Deliverable Key
-                    <input
-                      type="text"
-                      value={templateForm.deliverable_key}
-                      onChange={(event) =>
-                        setTemplateForm((prev) => ({
-                          ...prev,
-                          deliverable_key: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <label>
-                    Default Position
-                    <input
-                      type="number"
-                      value={templateForm.default_position}
-                      onChange={(event) =>
-                        setTemplateForm((prev) => ({
-                          ...prev,
-                          default_position: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className={stylex(styles.checkbox)}>
-                    <input
-                      type="checkbox"
-                      checked={templateForm.is_active}
-                      onChange={(event) =>
-                        setTemplateForm((prev) => ({
-                          ...prev,
-                          is_active: event.target.checked,
-                        }))
-                      }
-                    />
-                    Active
-                  </label>
+                  <TextInput label="Key" type="text" value={templateDetail.template.key} disabled />
+
+                  <TextInput
+                    label="Title"
+                    type="text"
+                    value={templateForm.title}
+                    onChange={(event) =>
+                      setTemplateForm((prev) => ({
+                        ...prev,
+                        title: event.target.value,
+                      }))
+                    }
+                  />
+
+                  <Select
+                    label="Kind"
+                    value={templateForm.kind}
+                    onChange={(event) =>
+                      setTemplateForm((prev) => ({
+                        ...prev,
+                        kind: event.target.value,
+                      }))
+                    }
+                  >
+                    {TEMPLATE_KINDS.map((kind) => (
+                      <option key={kind} value={kind}>
+                        {kind}
+                      </option>
+                    ))}
+                  </Select>
+
+                  <Select
+                    label="Scope"
+                    value={templateForm.scope}
+                    onChange={(event) =>
+                      setTemplateForm((prev) => ({
+                        ...prev,
+                        scope: event.target.value,
+                      }))
+                    }
+                  >
+                    <option value="project">project</option>
+                    <option value="shared">shared</option>
+                    <option value="deliverable">deliverable</option>
+                  </Select>
+
+                  <TextInput
+                    label="Category Key"
+                    type="text"
+                    value={templateForm.category_key}
+                    onChange={(event) =>
+                      setTemplateForm((prev) => ({
+                        ...prev,
+                        category_key: event.target.value,
+                      }))
+                    }
+                  />
+
+                  <TextInput
+                    label="Deliverable Key"
+                    type="text"
+                    value={templateForm.deliverable_key}
+                    onChange={(event) =>
+                      setTemplateForm((prev) => ({
+                        ...prev,
+                        deliverable_key: event.target.value,
+                      }))
+                    }
+                  />
+
+                  <TextInput
+                    label="Default Position"
+                    type="number"
+                    value={templateForm.default_position}
+                    onChange={(event) =>
+                      setTemplateForm((prev) => ({
+                        ...prev,
+                        default_position: event.target.value,
+                      }))
+                    }
+                  />
+
+                  <Switch
+                    label="Active"
+                    selected={templateForm.is_active}
+                    onChange={(selected) =>
+                      setTemplateForm((prev) => ({
+                        ...prev,
+                        is_active: selected,
+                      }))
+                    }
+                  />
                 </div>
 
                 <details className={stylex(styles.advanced)}>
                   <summary>Advanced: Default State JSON</summary>
-                  <textarea
+                  <TextArea
+                    label="Default state JSON"
                     rows={6}
                     value={templateForm.default_state_json}
                     onChange={(event) =>
@@ -916,301 +804,324 @@ export function TemplatesPanel({
                 </details>
 
                 <div className={stylex(styles.actions)}>
-                  <button type="button" onClick={handleUpdateTemplate} disabled={savingTemplate}>
+                  <Button type="button" onPress={handleUpdateTemplate} isDisabled={savingTemplate}>
                     {savingTemplate ? "Saving..." : "Save Template"}
-                  </button>
-                  <button
+                  </Button>
+                  <Button
                     type="button"
-                    className={stylex(styles.dangerButton)}
-                    onClick={handleDeleteTemplate}
-                    disabled={deletingTemplate}
+                    variant="danger"
+                    onPress={() => {
+                      setActionError(null);
+                      setDeleteTarget({ templateKey: templateDetail.template.key });
+                    }}
+                    isDisabled={deletingTemplate}
                   >
                     {deletingTemplate ? "Deleting..." : "Delete Template"}
-                  </button>
+                  </Button>
                 </div>
-              </section>
+              </Section>
 
-              <section className={stylex(styles.panelSub)}>
-                <h3>Rules</h3>
+              <Section title="Rules">
                 <div className={stylex(styles.ruleCreate)}>
-                  <label>
-                    Priority
-                    <input
-                      type="number"
-                      value={ruleCreateForm.priority}
-                      onChange={(event) =>
-                        setRuleCreateForm((prev) => ({
-                          ...prev,
-                          priority: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <label className={stylex(styles.checkbox)}>
-                    <input
-                      type="checkbox"
-                      checked={ruleCreateForm.is_active}
-                      onChange={(event) =>
-                        setRuleCreateForm((prev) => ({
-                          ...prev,
-                          is_active: event.target.checked,
-                        }))
-                      }
-                    />
-                    Active
-                  </label>
-                  <label className={stylex(styles.full)}>
-                    Match JSON
-                    <textarea
-                      rows={4}
-                      value={ruleCreateForm.match_json}
-                      onChange={(event) =>
-                        setRuleCreateForm((prev) => ({
-                          ...prev,
-                          match_json: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <button type="button" onClick={handleCreateRule} disabled={creatingRule}>
+                  <TextInput
+                    label="Priority"
+                    type="number"
+                    value={ruleCreateForm.priority}
+                    onChange={(event) =>
+                      setRuleCreateForm((prev) => ({
+                        ...prev,
+                        priority: event.target.value,
+                      }))
+                    }
+                  />
+
+                  <Switch
+                    label="Active"
+                    selected={ruleCreateForm.is_active}
+                    onChange={(selected) =>
+                      setRuleCreateForm((prev) => ({
+                        ...prev,
+                        is_active: selected,
+                      }))
+                    }
+                  />
+                  <TextArea
+                    label="Match JSON"
+                    rows={4}
+                    value={ruleCreateForm.match_json}
+                    onChange={(event) =>
+                      setRuleCreateForm((prev) => ({
+                        ...prev,
+                        match_json: event.target.value,
+                      }))
+                    }
+                  />
+
+                  <Button type="button" onPress={handleCreateRule} isDisabled={creatingRule}>
                     {creatingRule ? "Creating..." : "Create Rule"}
-                  </button>
+                  </Button>
                 </div>
 
-                {rules.length === 0 && <div className={stylex(styles.empty)}>No rules yet.</div>}
+                {rules.length === 0 && <Status>No rules yet.</Status>}
 
                 <div className={stylex(styles.rulesList)}>
                   {rules.map((rule) => {
                     const edit = ruleEdits[rule.id];
                     const attachTo = getAttachTo(rule.match_json);
                     return (
-                      <div key={rule.id} className={stylex(styles.ruleCard)}>
-                        <div className={stylex(styles.ruleHeader)}>
-                          <strong>Rule {rule.id}</strong>
-                          {attachTo && <span className={stylex(styles.badge)}>{attachTo}</span>}
-                        </div>
+                      <Panel
+                        key={rule.id}
+                        title={`Rule ${rule.id}`}
+                        actions={attachTo ? <Badge>{attachTo}</Badge> : undefined}
+                      >
                         <div className={stylex(styles.formGrid)}>
-                          <label>
-                            Priority
-                            <input
-                              type="number"
-                              value={edit?.priority ?? ""}
-                              onChange={(event) =>
-                                updateRuleEdit(rule.id, {
-                                  priority: event.target.value,
-                                })
-                              }
-                            />
-                          </label>
-                          <label className={stylex(styles.checkbox)}>
-                            <input
-                              type="checkbox"
-                              checked={edit?.is_active ?? false}
-                              onChange={(event) =>
-                                updateRuleEdit(rule.id, {
-                                  is_active: event.target.checked,
-                                })
-                              }
-                            />
-                            Active
-                          </label>
-                          <label className={stylex(styles.full)}>
-                            Match JSON
-                            <textarea
-                              rows={4}
-                              value={edit?.match_json ?? ""}
-                              onChange={(event) =>
-                                updateRuleEdit(rule.id, {
-                                  match_json: event.target.value,
-                                })
-                              }
-                            />
-                          </label>
+                          <TextInput
+                            label="Priority"
+                            type="number"
+                            value={edit?.priority ?? ""}
+                            onChange={(event) =>
+                              updateRuleEdit(rule.id, {
+                                priority: event.target.value,
+                              })
+                            }
+                          />
+
+                          <Switch
+                            label="Active"
+                            selected={edit?.is_active ?? false}
+                            onChange={(selected) =>
+                              updateRuleEdit(rule.id, {
+                                is_active: selected,
+                              })
+                            }
+                          />
+                          <TextArea
+                            label="Match JSON"
+                            rows={4}
+                            value={edit?.match_json ?? ""}
+                            onChange={(event) =>
+                              updateRuleEdit(rule.id, {
+                                match_json: event.target.value,
+                              })
+                            }
+                          />
                         </div>
                         <div className={stylex(styles.actions)}>
-                          <button
+                          <Button
                             type="button"
-                            onClick={() => handleSaveRule(rule)}
-                            disabled={savingRuleId === rule.id}
+                            onPress={() => handleSaveRule(rule)}
+                            isDisabled={savingRuleId === rule.id}
                           >
                             {savingRuleId === rule.id ? "Saving..." : "Save"}
-                          </button>
-                          <button
+                          </Button>
+                          <Button
                             type="button"
-                            className={stylex(styles.dangerButton)}
-                            onClick={() => handleDeleteRule(rule)}
-                            disabled={deletingRuleId === rule.id}
+                            variant="danger"
+                            onPress={() => {
+                              setActionError(null);
+                              setDeleteTarget({ templateKey: templateDetail.template.key, rule });
+                            }}
+                            isDisabled={deletingRuleId === rule.id}
                           >
                             {deletingRuleId === rule.id ? "Deleting..." : "Delete"}
-                          </button>
+                          </Button>
                         </div>
-                      </div>
+                      </Panel>
                     );
                   })}
                 </div>
-              </section>
+              </Section>
 
-              <section className={stylex(styles.panelSub)}>
-                <h3>Raw JSON</h3>
+              <Section title="Raw JSON">
                 <div className={stylex(styles.jsonBlock)}>
                   <JsonView data={templateDetail} />
                 </div>
-              </section>
+              </Section>
             </>
           )}
-        </div>
+        </Panel>
       </div>
 
-      {showNewTemplateModal && (
-        <div className={stylex(styles.modalBackdrop)} role="dialog" aria-modal="true">
-          <div className={stylex(styles.modal)}>
-            <h3>New Template</h3>
-            <div className={stylex(styles.formGrid)}>
-              <label>
-                Key
-                <input
-                  type="text"
-                  value={newTemplateForm.key}
-                  onChange={(event) =>
-                    setNewTemplateForm((prev) => ({
-                      ...prev,
-                      key: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label>
-                Title
-                <input
-                  type="text"
-                  value={newTemplateForm.title}
-                  onChange={(event) =>
-                    setNewTemplateForm((prev) => ({
-                      ...prev,
-                      title: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label>
-                Kind
-                <select
-                  value={newTemplateForm.kind}
-                  onChange={(event) =>
-                    setNewTemplateForm((prev) => ({
-                      ...prev,
-                      kind: event.target.value,
-                    }))
-                  }
-                >
-                  {TEMPLATE_KINDS.map((kind) => (
-                    <option key={kind} value={kind}>
-                      {kind}
-                    </option>
-                  ))}
-                </select>
-              </label>
-              <label>
-                Scope
-                <select
-                  value={newTemplateForm.scope}
-                  onChange={(event) =>
-                    setNewTemplateForm((prev) => ({
-                      ...prev,
-                      scope: event.target.value,
-                    }))
-                  }
-                >
-                  <option value="project">project</option>
-                  <option value="shared">shared</option>
-                  <option value="deliverable">deliverable</option>
-                </select>
-              </label>
-              {newTemplateForm.scope === "deliverable" && (
-                <>
-                  <label>
-                    Category Key
-                    <input
-                      type="text"
-                      value={newTemplateForm.category_key}
-                      onChange={(event) =>
-                        setNewTemplateForm((prev) => ({
-                          ...prev,
-                          category_key: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                  <label>
-                    Deliverable Key
-                    <input
-                      type="text"
-                      value={newTemplateForm.deliverable_key}
-                      onChange={(event) =>
-                        setNewTemplateForm((prev) => ({
-                          ...prev,
-                          deliverable_key: event.target.value,
-                        }))
-                      }
-                    />
-                  </label>
-                </>
-              )}
-              <label>
-                Default Position
-                <input
-                  type="number"
-                  value={newTemplateForm.default_position}
-                  onChange={(event) =>
-                    setNewTemplateForm((prev) => ({
-                      ...prev,
-                      default_position: event.target.value,
-                    }))
-                  }
-                />
-              </label>
-              <label className={stylex(styles.checkbox)}>
-                <input
-                  type="checkbox"
-                  checked={newTemplateForm.is_active}
-                  onChange={(event) =>
-                    setNewTemplateForm((prev) => ({
-                      ...prev,
-                      is_active: event.target.checked,
-                    }))
-                  }
-                />
-                Active
-              </label>
-            </div>
-            <details className={stylex(styles.advanced)}>
-              <summary>Advanced: Default State JSON</summary>
-              <textarea
-                rows={6}
-                value={newTemplateForm.default_state_json}
+      <Dialog
+        title={deleteTarget?.rule ? "Delete rule" : "Delete template"}
+        open={deleteTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteTarget(null);
+        }}
+        dismissible={!deletingTemplate && deletingRuleId === null}
+        footer={
+          <>
+            <Button
+              isDisabled={deletingTemplate || deletingRuleId !== null}
+              onPress={() => setDeleteTarget(null)}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              busy={deletingTemplate || deletingRuleId !== null}
+              onPress={() => {
+                if (deleteTarget?.rule) void handleDeleteRule(deleteTarget.rule);
+                else void handleDeleteTemplate();
+              }}
+            >
+              Delete
+            </Button>
+          </>
+        }
+      >
+        <p>
+          Delete{" "}
+          {deleteTarget?.rule
+            ? `rule ${deleteTarget.rule.id}`
+            : `template ${deleteTarget?.templateKey ?? ""}`}
+          ? This action cannot be undone.
+        </p>
+        {actionError && <Status tone="danger">{actionError}</Status>}
+      </Dialog>
+
+      <Dialog
+        title="New template"
+        open={showNewTemplateModal}
+        onOpenChange={setShowNewTemplateModal}
+        dismissible={!creatingTemplate}
+      >
+        {actionError && <Status tone="danger">{actionError}</Status>}
+        <div className={stylex(styles.formGrid)}>
+          <TextInput
+            label="Key"
+            type="text"
+            value={newTemplateForm.key}
+            onChange={(event) =>
+              setNewTemplateForm((prev) => ({
+                ...prev,
+                key: event.target.value,
+              }))
+            }
+          />
+
+          <TextInput
+            label="Title"
+            type="text"
+            value={newTemplateForm.title}
+            onChange={(event) =>
+              setNewTemplateForm((prev) => ({
+                ...prev,
+                title: event.target.value,
+              }))
+            }
+          />
+
+          <Select
+            label="Kind"
+            value={newTemplateForm.kind}
+            onChange={(event) =>
+              setNewTemplateForm((prev) => ({
+                ...prev,
+                kind: event.target.value,
+              }))
+            }
+          >
+            {TEMPLATE_KINDS.map((kind) => (
+              <option key={kind} value={kind}>
+                {kind}
+              </option>
+            ))}
+          </Select>
+
+          <Select
+            label="Scope"
+            value={newTemplateForm.scope}
+            onChange={(event) =>
+              setNewTemplateForm((prev) => ({
+                ...prev,
+                scope: event.target.value,
+              }))
+            }
+          >
+            <option value="project">project</option>
+            <option value="shared">shared</option>
+            <option value="deliverable">deliverable</option>
+          </Select>
+
+          {newTemplateForm.scope === "deliverable" && (
+            <>
+              <TextInput
+                label="Category Key"
+                type="text"
+                value={newTemplateForm.category_key}
                 onChange={(event) =>
                   setNewTemplateForm((prev) => ({
                     ...prev,
-                    default_state_json: event.target.value,
+                    category_key: event.target.value,
                   }))
                 }
               />
-            </details>
-            <div className={stylex(styles.actions)}>
-              <button type="button" onClick={handleCreateTemplate} disabled={creatingTemplate}>
-                {creatingTemplate ? "Creating..." : "Create"}
-              </button>
-              <button
-                type="button"
-                className={stylex(styles.secondaryButton)}
-                onClick={() => setShowNewTemplateModal(false)}
-              >
-                Cancel
-              </button>
-            </div>
-          </div>
+
+              <TextInput
+                label="Deliverable Key"
+                type="text"
+                value={newTemplateForm.deliverable_key}
+                onChange={(event) =>
+                  setNewTemplateForm((prev) => ({
+                    ...prev,
+                    deliverable_key: event.target.value,
+                  }))
+                }
+              />
+            </>
+          )}
+          <TextInput
+            label="Default Position"
+            type="number"
+            value={newTemplateForm.default_position}
+            onChange={(event) =>
+              setNewTemplateForm((prev) => ({
+                ...prev,
+                default_position: event.target.value,
+              }))
+            }
+          />
+
+          <Switch
+            label="Active"
+            selected={newTemplateForm.is_active}
+            onChange={(selected) =>
+              setNewTemplateForm((prev) => ({
+                ...prev,
+                is_active: selected,
+              }))
+            }
+          />
         </div>
-      )}
+        <details className={stylex(styles.advanced)}>
+          <summary>Advanced: Default State JSON</summary>
+          <TextArea
+            label="Default state JSON"
+            rows={6}
+            value={newTemplateForm.default_state_json}
+            onChange={(event) =>
+              setNewTemplateForm((prev) => ({
+                ...prev,
+                default_state_json: event.target.value,
+              }))
+            }
+          />
+        </details>
+        <div className={stylex(styles.actions)}>
+          <Button type="button" onPress={handleCreateTemplate} isDisabled={creatingTemplate}>
+            {creatingTemplate ? "Creating..." : "Create"}
+          </Button>
+          <Button
+            type="button"
+            variant="secondary"
+            isDisabled={creatingTemplate}
+            onPress={() => setShowNewTemplateModal(false)}
+          >
+            Cancel
+          </Button>
+        </div>
+      </Dialog>
     </div>
   );
 }

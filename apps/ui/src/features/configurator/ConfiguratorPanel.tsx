@@ -1,4 +1,14 @@
 import { useEffect, useRef, useState } from "react";
+import {
+  Button,
+  DataTable,
+  Dialog,
+  Panel,
+  Select,
+  Status,
+  WorkspaceHeader,
+  type TableQuery,
+} from "@from-trees/ui";
 import { buildUrl, fetchJson } from "../../lib/api";
 import stylex from "~/lib/stylex";
 import { styles } from "./styles";
@@ -130,7 +140,21 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
   const [selected, setSelected] = useState<Design | null>(null);
   const [designError, setDesignError] = useState("");
   const [designLoading, setDesignLoading] = useState(false);
-  const dialog = useRef<HTMLDialogElement>(null);
+  const [dialogOpen, setDialogOpen] = useState(false);
+  const [sourceQuery, setSourceQuery] = useState<TableQuery>({
+    search: "",
+    filters: {},
+    sort: null,
+    page: 1,
+    pageSize: 50,
+  });
+  const [leadQuery, setLeadQuery] = useState<TableQuery>({
+    search: "",
+    filters: {},
+    sort: null,
+    page: 1,
+    pageSize: 50,
+  });
   const detailRequest = useRef(0);
   useEffect(() => {
     const controller = new AbortController();
@@ -164,7 +188,7 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
     setSelected(design || null);
     setDesignError("");
     setDesignLoading(!design);
-    dialog.current?.showModal();
+    setDialogOpen(true);
     if (design) return;
     try {
       const result = await fetchJson<Design>(buildUrl("/configurator/design", { slug }));
@@ -177,6 +201,16 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
       if (request === detailRequest.current) setDesignLoading(false);
     }
   };
+  const sources = (report?.sources ?? []).filter((source) =>
+    `${source.source} ${source.medium} ${source.campaign}`
+      .toLowerCase()
+      .includes(sourceQuery.search.trim().toLowerCase())
+  );
+  const leads = (report?.leads ?? []).filter((lead) =>
+    `${lead.sender_name} ${lead.sender_email} ${lead.sender_phone ?? ""} ${lead.lead_source}`
+      .toLowerCase()
+      .includes(leadQuery.search.trim().toLowerCase())
+  );
   const totals = report?.totals;
   const conversion = totals?.visits
     ? `${((100 * totals.convertedVisits) / totals.visits).toFixed(1)}%`
@@ -184,51 +218,34 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
   const maxVisits = Math.max(1, ...(report?.daily.map((day) => day.visits) || []));
   return (
     <section className={stylex(styles.dashboard)}>
-      <header className={stylex(styles.heading)}>
-        <div>
-          <p className={stylex(styles.eyebrow)}>FROM TREES · STOREFRONT</p>
-          <h1 className={stylex(styles.title)}>Cabinet configurator</h1>
-          <p className={stylex(styles.intro)}>
-            See what people are designing—and what brings them here.
-          </p>
-        </div>
-        <div className={stylex(styles.controls)}>
-          <label className={stylex(styles.controlLabel)}>
-            Period
-            <select
-              className={stylex(styles.formFont, styles.controlButton, styles.focus)}
-              value={days}
-              onChange={(event) => {
-                setDays(Number(event.target.value));
-                setPage(0);
-              }}
-            >
-              <option value={7}>Last 7 days</option>
-              <option value={30}>Last 30 days</option>
-              <option value={90}>Last 90 days</option>
-            </select>
-          </label>
-          <button
-            className={stylex(styles.button, styles.controlButton, styles.focus)}
-            onClick={() => setReload((value) => value + 1)}
-            disabled={loading}
-          >
-            Refresh
-          </button>
-        </div>
-      </header>
-      {loading && <p role="status">Loading configurator activity…</p>}
+      <WorkspaceHeader
+        label="Storefront"
+        title="Cabinet configurator"
+        level={1}
+        metadata="See what people are designing—and what brings them here."
+      >
+        <Select
+          label="Period"
+          value={days}
+          onChange={(event) => {
+            setDays(Number(event.target.value));
+            setPage(0);
+          }}
+        >
+          <option value={7}>Last 7 days</option>
+          <option value={30}>Last 30 days</option>
+          <option value={90}>Last 90 days</option>
+        </Select>
+        <Button onPress={() => setReload((value) => value + 1)} isDisabled={loading}>
+          Refresh
+        </Button>
+      </WorkspaceHeader>
+      {loading && <Status>Loading configurator activity…</Status>}
       {error && (
-        <div className={stylex(styles.notice)} role="alert">
-          <h2 className={stylex(styles.cardTitle)}>Report unavailable</h2>
-          <p className={stylex(styles.intro)}>{error}</p>
-          <button
-            className={stylex(styles.button, styles.controlButton, styles.focus)}
-            onClick={() => setReload((value) => value + 1)}
-          >
-            Try again
-          </button>
-        </div>
+        <Panel title="Report unavailable">
+          <Status tone="danger">{error}</Status>
+          <Button onPress={() => setReload((value) => value + 1)}>Try again</Button>
+        </Panel>
       )}
       {report && totals && (
         <>
@@ -249,11 +266,10 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
               ],
               ["Visit → lead", conversion, "Tracked visits with a consenting lead"],
             ].map(([label, value, note]) => (
-              <article key={label} className={stylex(styles.metric)}>
-                <h2 className={stylex(styles.metricLabel)}>{label}</h2>
+              <Panel key={label} title={label}>
                 <strong className={stylex(styles.metricValue)}>{value}</strong>
                 <p className={stylex(styles.metricNote)}>{note}</p>
-              </article>
+              </Panel>
             ))}
           </div>
           <p className={stylex(styles.coverage)}>
@@ -264,11 +280,8 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
             are included when available. *Email acceptance does not confirm inbox delivery.
           </p>
           <div className={stylex(styles.grid)}>
-            <section className={stylex(styles.card)}>
-              <div className={stylex(styles.cardHeading)}>
-                <h2 className={stylex(styles.cardTitle)}>Visits over time</h2>
-                <span className={stylex(styles.cardMeta)}>Daily · UTC</span>
-              </div>
+            <Panel title="Visits over time">
+              <p>Daily · UTC</p>
               {totals.visits === 0 ? (
                 <p className={stylex(styles.empty)}>No tracked visits in this period.</p>
               ) : (
@@ -298,40 +311,54 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
                 <span className={stylex(styles.cardMeta)}>{date(report.start)}</span>
                 <span className={stylex(styles.cardMeta)}>{date(report.end)}</span>
               </div>
-            </section>
-            <section className={stylex(styles.card)}>
-              <div className={stylex(styles.cardHeading)}>
-                <h2 className={stylex(styles.cardTitle)}>Traffic sources</h2>
-                <span className={stylex(styles.cardMeta)}>Top 50 · tracked visits</span>
-              </div>
-              <div className={stylex(styles.tableScroll)}>
-                <table className={stylex(styles.table)}>
-                  <thead>
-                    <tr>
-                      <th className={stylex(styles.th)}>Source / campaign</th>
-                      <th className={stylex(styles.th)}>Visits</th>
-                      <th className={stylex(styles.th)}>Shares</th>
-                      <th className={stylex(styles.th)}>Lead visits</th>
-                    </tr>
-                  </thead>
-                  <tbody>
-                    {report.sources.map((source, index) => (
-                      <tr key={index}>
-                        <td className={stylex(styles.td)}>
-                          <strong className={stylex(styles.tableStrong)}>{source.source}</strong>
-                          <small className={stylex(styles.tableSmall)}>
-                            {source.medium}
-                            {source.campaign ? ` · ${source.campaign}` : ""}
-                          </small>
-                        </td>
-                        <td className={stylex(styles.td)}>{source.visits}</td>
-                        <td className={stylex(styles.td)}>{source.shares}</td>
-                        <td className={stylex(styles.td)}>{source.convertedVisits}</td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </div>
+            </Panel>
+            <Panel title="Traffic sources">
+              <p>Top 50 · tracked visits</p>
+              <DataTable
+                label="Traffic source records"
+                query={sourceQuery}
+                onQueryChange={setSourceQuery}
+                page={{
+                  query: sourceQuery,
+                  items: sources.slice(
+                    (sourceQuery.page - 1) * sourceQuery.pageSize,
+                    sourceQuery.page * sourceQuery.pageSize
+                  ),
+                  total: sources.length,
+                }}
+                getRowId={(source) =>
+                  JSON.stringify([source.source, source.medium, source.campaign])
+                }
+                getRowLabel={(source) => source.source}
+                columns={[
+                  {
+                    id: "source",
+                    label: "Source / campaign",
+                    kind: "text",
+                    value: (source) => source.source,
+                    metadata: (source) =>
+                      [source.medium, source.campaign].filter(Boolean).join(" · "),
+                  },
+                  {
+                    id: "visits",
+                    label: "Visits",
+                    kind: "number",
+                    value: (source) => source.visits,
+                  },
+                  {
+                    id: "shares",
+                    label: "Shares",
+                    kind: "number",
+                    value: (source) => source.shares,
+                  },
+                  {
+                    id: "leads",
+                    label: "Lead visits",
+                    kind: "number",
+                    value: (source) => source.convertedVisits,
+                  },
+                ]}
+              />
               {!report.sources.length && (
                 <p className={stylex(styles.empty)}>
                   Traffic sources will appear as tracked visits arrive.
@@ -341,26 +368,14 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
                 Source is the first referrer or campaign tag seen in that browser-tab session.
                 Untagged and untracked activity cannot be attributed.
               </p>
-            </section>
+            </Panel>
           </div>
-          <section className={stylex(styles.card)}>
-            <div className={stylex(styles.cardHeading)}>
-              <div>
-                <h2 className={stylex(styles.cardTitle)}>Recent designs</h2>
-                <p className={stylex(styles.intro)}>
-                  Rooms updated during this period. Share snapshots are excluded.
-                </p>
-              </div>
-              <span className={stylex(styles.cardMeta)}>Page {page + 1}</span>
-            </div>
+          <Panel title="Recent designs">
+            <p>{`Rooms updated during this period. Share snapshots are excluded. Page ${page + 1}`}</p>
             <div className={stylex(styles.designs)}>
               {report.designs.map((design) => (
-                <button
-                  key={design.slug}
-                  className={stylex(styles.button, styles.focus, styles.design)}
-                  data-button-layout="card"
-                  onClick={() => void inspect(design.slug, design)}
-                >
+                <Panel key={design.slug} title={`Design ${design.slug.slice(0, 8)}`}>
+                  <Button onPress={() => void inspect(design.slug, design)}>View design</Button>
                   <PlanPreview
                     plan={design.preview}
                     label={`Plan of design ${design.slug.slice(0, 8)}`}
@@ -374,7 +389,7 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
                       {date(design.updated_at)}
                     </span>
                   </div>
-                </button>
+                </Panel>
               ))}
             </div>
             {!report.designs.length && (
@@ -382,99 +397,87 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
                 No designs on this page for the selected period.
               </p>
             )}
-          </section>
-          <section className={stylex(styles.card)}>
-            <div className={stylex(styles.cardHeading)}>
-              <div>
-                <h2 className={stylex(styles.cardTitle)}>Consenting leads</h2>
-                <p className={stylex(styles.intro)}>
-                  People who asked to be contacted. Share recipients are never included.
-                </p>
-              </div>
-              <span className={stylex(styles.cardMeta)}>Page {page + 1}</span>
-            </div>
-            <div className={stylex(styles.tableScroll)}>
-              <table className={stylex(styles.table)}>
-                <thead>
-                  <tr>
-                    <th className={stylex(styles.th)}>Contact</th>
-                    <th className={stylex(styles.th)}>Phone</th>
-                    <th className={stylex(styles.th)}>Created through</th>
-                    <th className={stylex(styles.th)}>Received</th>
-                    <th className={stylex(styles.th)}>Design</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {report.leads.map((lead) => (
-                    <tr key={lead.request_id}>
-                      <td className={stylex(styles.td)}>
-                        <strong className={stylex(styles.tableStrong)}>{lead.sender_name}</strong>
-                        <small className={stylex(styles.tableSmall)}>{lead.sender_email}</small>
-                      </td>
-                      <td className={stylex(styles.td)}>{lead.sender_phone || "—"}</td>
-                      <td className={stylex(styles.td)}>
-                        {lead.lead_source === "price" ? "Price request" : "Share"}
-                      </td>
-                      <td className={stylex(styles.td)}>{date(lead.consent_at)}</td>
-                      <td className={stylex(styles.td)}>
-                        <button
-                          className={stylex(styles.button, styles.focus, styles.textButton)}
-                          onClick={() => void inspect(lead.room_slug)}
-                        >
-                          View design
-                        </button>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+          </Panel>
+          <Panel title="Consenting leads">
+            <p>{`People who asked to be contacted. Share recipients are never included. Page ${page + 1}`}</p>
+            <DataTable
+              label="Lead records"
+              query={leadQuery}
+              onQueryChange={setLeadQuery}
+              page={{
+                query: leadQuery,
+                items: leads.slice(
+                  (leadQuery.page - 1) * leadQuery.pageSize,
+                  leadQuery.page * leadQuery.pageSize
+                ),
+                total: leads.length,
+              }}
+              getRowId={(lead) => lead.request_id}
+              getRowLabel={(lead) => lead.sender_name}
+              columns={[
+                {
+                  id: "contact",
+                  label: "Contact",
+                  kind: "text",
+                  value: (lead) => lead.sender_name,
+                  metadata: (lead) => lead.sender_email,
+                },
+                { id: "phone", label: "Phone", kind: "text", value: (lead) => lead.sender_phone },
+                {
+                  id: "source",
+                  label: "Created through",
+                  kind: "text",
+                  value: (lead) => (lead.lead_source === "price" ? "Price request" : "Share"),
+                },
+                {
+                  id: "received",
+                  label: "Received",
+                  kind: "date",
+                  value: (lead) => lead.consent_at,
+                },
+                {
+                  id: "design",
+                  label: "Design",
+                  kind: "action",
+                  value: (lead) => ({
+                    label: "View design",
+                    icon: "view",
+                    onAction: () => void inspect(lead.room_slug),
+                  }),
+                },
+              ]}
+            />
             {!report.leads.length && (
-              <p className={stylex(styles.empty)}>
-                No consenting leads on this page for the selected period.
-              </p>
+              <Status>No consenting leads on this page for the selected period.</Status>
             )}
-          </section>
+          </Panel>
           <footer className={stylex(styles.pagination)}>
-            <button
-              className={stylex(styles.button, styles.controlButton, styles.focus)}
-              disabled={page === 0}
-              onClick={() => setPage((value) => value - 1)}
-            >
+            <Button isDisabled={page === 0} onPress={() => setPage((value) => value - 1)}>
               Previous page
-            </button>
+            </Button>
             <span className={stylex(styles.cardMeta, styles.paginationMeta)}>
               Designs and leads · Page {page + 1}
             </span>
-            <button
-              className={stylex(styles.button, styles.controlButton, styles.focus)}
-              disabled={!report.hasMoreDesigns && !report.hasMoreLeads}
-              onClick={() => setPage((value) => value + 1)}
+            <Button
+              isDisabled={!report.hasMoreDesigns && !report.hasMoreLeads}
+              onPress={() => setPage((value) => value + 1)}
             >
               Next page
-            </button>
+            </Button>
           </footer>
         </>
       )}
-      <dialog
-        ref={dialog}
-        className={stylex(styles.dialog)}
-        onClose={() => {
-          detailRequest.current++;
+      <Dialog
+        title="Design preview"
+        size="workflow"
+        open={dialogOpen}
+        onOpenChange={(open) => {
+          setDialogOpen(open);
+          if (!open) detailRequest.current++;
         }}
       >
-        <div className={stylex(styles.cardHeading)}>
-          <h2 className={stylex(styles.cardTitle)}>Design preview</h2>
-          <button
-            className={stylex(styles.button, styles.controlButton, styles.focus)}
-            aria-label="Close design preview"
-            onClick={() => dialog.current?.close()}
-          >
-            Close
-          </button>
-        </div>
-        {designLoading && <p role="status">Loading design…</p>}
-        {designError && <p role="alert">{designError}</p>}
+        {designLoading && <Status>Loading design…</Status>}
+        {designError && <Status tone="danger">{designError}</Status>}
         {selected && (
           <>
             <PlanPreview plan={selected.preview} expanded label="Cabinet design floor plan" />
@@ -515,7 +518,7 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
             </p>
           </>
         )}
-      </dialog>
+      </Dialog>
     </section>
   );
 }

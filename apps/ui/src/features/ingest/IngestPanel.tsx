@@ -1,8 +1,21 @@
 "use client";
 
-import { useCallback, useEffect, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import stylex from "~/lib/stylex";
-import { colors, radius } from "../../theme/tokens.stylex";
+import {
+  Button,
+  DataTable,
+  Dialog,
+  Panel,
+  SegmentedControl,
+  Select,
+  Status,
+  WorkspaceHeader,
+  gap,
+  layout,
+  type TableColumn,
+  type TableQuery,
+} from "@from-trees/ui";
 import {
   getIngestRequest,
   listEmailIngestions,
@@ -28,18 +41,6 @@ const EMAIL_STATUSES = [
 ] as const;
 
 const styles = stylex.create({
-  panel: {
-    padding: { default: "24px 32px", "@media (max-width: 640px)": "12px 4px" },
-  },
-  actions: {
-    display: "flex",
-    gap: "8px",
-    flexWrap: "wrap",
-    alignItems: "center",
-  },
-  error: {
-    color: colors.errorText,
-  },
   layout: {
     display: "grid",
     gridTemplateColumns: {
@@ -47,84 +48,52 @@ const styles = stylex.create({
       "@media (max-width: 960px)": "minmax(0, 1fr)",
     },
     gap: "16px",
-    marginTop: "16px",
+    alignItems: "start",
   },
-  list: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    overflowX: "auto",
-    backgroundColor: colors.surface,
-  },
-  toast: {
-    marginTop: "12px",
-    padding: "10px 12px",
-    borderRadius: radius.md,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    color: colors.text,
-  },
-  toastSuccess: {
-    borderColor: colors.successText,
-    color: colors.successText,
-  },
-  toastError: {
-    borderColor: colors.errorText,
-    color: colors.errorText,
-  },
-  detail: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    padding: "12px",
-    backgroundColor: colors.surface,
-  },
-  empty: {
-    color: colors.textSubtle,
-  },
-  muted: {
-    color: colors.textSubtle,
-  },
-  replayButton: {
-    padding: "4px 8px",
-    borderRadius: radius.sm,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    cursor: "pointer",
-  },
-  replayButtonDisabled: {
-    cursor: "not-allowed",
-    opacity: 0.6,
-  },
-  actionsCell: {
-    whiteSpace: "nowrap",
-  },
-  viewButton: {
-    padding: "7px 12px",
-    borderRadius: radius.sm,
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surface,
-    cursor: "pointer",
-  },
-  viewButtonActive: {
-    borderColor: colors.accent,
-    color: colors.accent,
-  },
-  alert: {
-    marginTop: "12px",
-    padding: "12px",
-    borderRadius: radius.md,
-    border: `1px solid ${colors.errorText}`,
-    color: colors.errorText,
-    backgroundColor: colors.surface,
-  },
-  status: {
-    fontWeight: 600,
-  },
-  failureReason: {
-    color: colors.errorText,
-    maxWidth: "360px",
-    whiteSpace: "normal",
-  },
+  json: { overflowX: "auto", maxWidth: "100%", margin: 0 },
 });
+
+const initialQuery: TableQuery = { search: "", filters: {}, sort: null, page: 1, pageSize: 10 };
+const emailColumns: TableColumn<EmailIngestionSummary>[] = [
+  { id: "received", label: "Received", kind: "date", value: (item) => item.received_at },
+  {
+    id: "status",
+    label: "Status",
+    kind: "status",
+    value: (item) => ({
+      label: item.status.replace(/_/g, " "),
+      tone:
+        item.status === "failed" ? "danger" : item.status === "needs_match" ? "warning" : "neutral",
+    }),
+  },
+  {
+    id: "sender",
+    label: "Sender",
+    kind: "text",
+    value: (item) => item.original_sender_email ?? item.forwarding_email,
+  },
+  {
+    id: "customer",
+    label: "Customer",
+    kind: "text",
+    value: (item) => item.customer_display_name ?? "Not matched",
+  },
+  { id: "subject", label: "Subject", kind: "text", value: (item) => item.subject },
+  { id: "messages", label: "Messages", kind: "number", value: (item) => item.message_count },
+  {
+    id: "notes",
+    label: "Notes applied / total",
+    kind: "text",
+    value: (item) => `${item.applied_candidate_count}/${item.candidate_count}`,
+  },
+  {
+    id: "attachments",
+    label: "Attachments",
+    kind: "number",
+    value: (item) => item.attachment_count,
+  },
+  { id: "failure", label: "Failure reason", kind: "text", value: (item) => item.failure_reason },
+];
 
 export function IngestPanel({
   workspaceId,
@@ -149,370 +118,441 @@ export function IngestPanel({
   const [replayingIds, setReplayingIds] = useState<Set<string>>(new Set());
   const [retryingEmailIds, setRetryingEmailIds] = useState<Set<string>>(new Set());
   const [loading, setLoading] = useState(false);
+  const [detailLoading, setDetailLoading] = useState(false);
+  const [replayTarget, setReplayTarget] = useState<string | null>(null);
+  const [emailQuery, setEmailQuery] = useState<TableQuery>(initialQuery);
+  const [requestQuery, setRequestQuery] = useState<TableQuery>(initialQuery);
+  const detailRequest = useRef(0);
+  const listRequest = useRef(0);
   const workspaceMap = new Map(workspaces.map((ws) => [ws.id, ws.name]));
   const latestRetryableEmail = emailIngestions.find(
     (ingestion) => ingestion.status === "failed" && ingestion.customer_id
   );
 
   const refresh = useCallback(async () => {
+    const request = ++listRequest.current;
     setLoading(true);
     setError(null);
-    setToast(null);
-    if (view === "email") {
-      if (!workspaceId) {
-        setEmailIngestions([]);
+    try {
+      if (view === "email") {
+        if (!workspaceId) {
+          setEmailIngestions([]);
+          setLoading(false);
+          return;
+        }
+        const result = await listEmailIngestions({
+          workspaceId,
+          status: emailStatus === "all" ? undefined : emailStatus,
+        });
+        if (request !== listRequest.current) return;
+        if (result.ok) {
+          setEmailIngestions(result.data ?? []);
+          setSelectedEmail(null);
+        } else setError(result.text || "Failed to load email processing activity.");
         setLoading(false);
         return;
       }
-      const result = await listEmailIngestions({
-        workspaceId,
-        status: emailStatus === "all" ? undefined : emailStatus,
+      const result = await listIngestRequests({
+        provider,
+        environment,
+        workspaceId: workspaceId ?? undefined,
+        limit: 50,
       });
+      if (request !== listRequest.current) return;
       if (result.ok) {
-        setEmailIngestions(result.data ?? []);
-        setSelectedEmail(null);
-      } else setError(result.text || "Failed to load email processing activity.");
-      setLoading(false);
-      return;
+        setRequests(result.data?.requests ?? []);
+        setSelected(null);
+      } else {
+        setError(result.text || "Failed to load ingest requests.");
+      }
+    } catch (cause) {
+      if (request === listRequest.current) {
+        setError(cause instanceof Error ? cause.message : "Failed to load ingest activity.");
+      }
+    } finally {
+      if (request === listRequest.current) setLoading(false);
     }
-    const result = await listIngestRequests({
-      provider,
-      environment,
-      workspaceId: workspaceId ?? undefined,
-      limit: 50,
-    });
-    if (result.ok) {
-      setRequests(result.data?.requests ?? []);
-      setSelected(null);
-    } else {
-      setError(result.text || "Failed to load ingest requests.");
-    }
-    setLoading(false);
   }, [emailStatus, environment, provider, view, workspaceId]);
 
   useEffect(() => {
+    // Previous details must not populate a different workspace or activity view.
+    detailRequest.current += 1;
+    setReplayTarget(null);
+    setSelected(null);
+    setSelectedEmail(null);
+    setDetailLoading(false);
+    setEmailQuery(initialQuery);
+    setRequestQuery(initialQuery);
     void refresh();
+    return () => {
+      listRequest.current += 1;
+      detailRequest.current += 1;
+    };
   }, [refresh]);
 
   async function loadDetail(id: string) {
-    const result = await getIngestRequest(id);
-    if (result.ok) {
-      setSelected(result.data ?? null);
-    } else {
-      setError(result.text || "Failed to load detail.");
+    const request = ++detailRequest.current;
+    setDetailLoading(true);
+    setSelected(null);
+    try {
+      const result = await getIngestRequest(id);
+      if (request !== detailRequest.current) return;
+      if (result.ok) setSelected(result.data ?? null);
+      else setError(result.text || "Failed to load detail.");
+    } catch (cause) {
+      if (request === detailRequest.current) {
+        setError(cause instanceof Error ? cause.message : "Failed to load detail.");
+      }
+    } finally {
+      if (request === detailRequest.current) setDetailLoading(false);
     }
   }
 
-  async function handleReplay(event: MouseEvent<HTMLButtonElement>, id: string) {
-    event.stopPropagation();
-    const confirmed = window.confirm(
-      "Replay this ingest request? This will re-enqueue the same event."
-    );
-    if (!confirmed) return;
-
-    setReplayingIds((prev) => {
-      const next = new Set(prev);
-      next.add(id);
-      return next;
-    });
+  async function handleReplay(id: string) {
+    if (replayingIds.has(id)) return;
+    setReplayingIds((previous) => new Set(previous).add(id));
     setToast(null);
-
-    const result = await replayIngestRequest(id);
-
-    setReplayingIds((prev) => {
-      const next = new Set(prev);
-      next.delete(id);
-      return next;
-    });
-
-    if (result.ok) {
-      setToast({ type: "success", message: `Replayed ${id}` });
-      await refresh();
-      return;
+    try {
+      const result = await replayIngestRequest(id);
+      if (result.ok) {
+        await refresh();
+        setToast({ type: "success", message: `Replayed ${id}` });
+        setReplayTarget(null);
+      } else if (result.status === 409 && result.data?.error === "already_emitted") {
+        setToast({ type: "info", message: `Already emitted (skipped): ${id}` });
+        setReplayTarget(null);
+      } else {
+        setToast({ type: "error", message: result.text || "Replay failed." });
+      }
+    } catch (cause) {
+      setToast({
+        type: "error",
+        message: cause instanceof Error ? cause.message : "Replay failed.",
+      });
+    } finally {
+      setReplayingIds((previous) => {
+        const next = new Set(previous);
+        next.delete(id);
+        return next;
+      });
     }
-
-    if (result.status === 409 && result.data?.error === "already_emitted") {
-      setToast({ type: "info", message: `Already emitted (skipped): ${id}` });
-      return;
-    }
-
-    setToast({ type: "error", message: result.text || "Replay failed." });
   }
 
-  async function handleEmailRetry(
-    event: MouseEvent<HTMLButtonElement>,
-    ingestion: EmailIngestionSummary
-  ) {
-    event.stopPropagation();
+  async function handleEmailRetry(ingestion: EmailIngestionSummary) {
+    if (retryingEmailIds.has(ingestion.id)) return;
     setRetryingEmailIds((previous) => new Set(previous).add(ingestion.id));
     setToast(null);
-    const result = await retryEmailIngestion(ingestion);
-    setRetryingEmailIds((previous) => {
-      const next = new Set(previous);
-      next.delete(ingestion.id);
-      return next;
-    });
-    if (result.ok) {
+    try {
+      const result = await retryEmailIngestion(ingestion);
+      if (result.ok) {
+        await refresh();
+        setToast({
+          type: "success",
+          message: `Email processing queued again: ${ingestion.subject || ingestion.id}`,
+        });
+      } else {
+        setToast({ type: "error", message: result.text || "Email retry failed." });
+      }
+    } catch (cause) {
       setToast({
-        type: "success",
-        message: `Email processing queued again: ${ingestion.subject || ingestion.id}`,
+        type: "error",
+        message: cause instanceof Error ? cause.message : "Email retry failed.",
       });
-      await refresh();
-    } else {
-      setToast({ type: "error", message: result.text || "Email retry failed." });
+    } finally {
+      setRetryingEmailIds((previous) => {
+        const next = new Set(previous);
+        next.delete(ingestion.id);
+        return next;
+      });
     }
   }
 
+  const requestColumns: TableColumn<IngestRequestSummary>[] = [
+    { id: "received", label: "Received", kind: "date", value: (item) => item.received_at },
+    {
+      id: "workspace",
+      label: "Workspace",
+      kind: "text",
+      value: (item) => workspaceMap.get(item.workspace_id) ?? item.workspace_id,
+    },
+    {
+      id: "integration",
+      label: "Integration",
+      kind: "text",
+      value: (item) => item.integration_display_name ?? null,
+    },
+    {
+      id: "routed",
+      label: "Routed",
+      kind: "text",
+      value: (item) => (item.integration_id ? "Yes" : "No"),
+    },
+    {
+      id: "verified",
+      label: "Verified",
+      kind: "text",
+      value: (item) => (item.signature_verified ? "Yes" : "No"),
+    },
+    {
+      id: "event",
+      label: "Event",
+      kind: "text",
+      value: (item) => item.event_type ?? item.topic ?? null,
+    },
+    { id: "shop", label: "Shop", kind: "text", value: (item) => item.shop_domain ?? null },
+    { id: "webhook", label: "Webhook ID", kind: "text", value: (item) => item.webhook_id ?? null },
+    {
+      id: "error",
+      label: "Error",
+      kind: "text",
+      value: (item) => item.verify_error ?? item.emit_error ?? null,
+    },
+  ];
+  const filteredEmails = emailIngestions.filter((item) =>
+    JSON.stringify(item).toLowerCase().includes(emailQuery.search.trim().toLowerCase())
+  );
+  const filteredRequests = requests.filter((item) =>
+    JSON.stringify(item).toLowerCase().includes(requestQuery.search.trim().toLowerCase())
+  );
+
   return (
-    <section className={stylex(styles.panel)}>
-      <h2>Ingest</h2>
-      <div className={stylex(styles.actions)}>
-        <button
-          type="button"
-          className={stylex(styles.viewButton, view === "email" && styles.viewButtonActive)}
-          onClick={() => setView("email")}
-        >
-          Email processing
-        </button>
-        <button
-          type="button"
-          className={stylex(styles.viewButton, view === "webhooks" && styles.viewButtonActive)}
-          onClick={() => setView("webhooks")}
-        >
-          Webhook requests
-        </button>
-      </div>
-      <div className={stylex(styles.actions)}>
-        {view === "email" ? (
-          <select value={emailStatus} onChange={(event) => setEmailStatus(event.target.value)}>
-            {EMAIL_STATUSES.map((item) => (
-              <option key={item} value={item}>
-                {item === "attention" ? "Needs attention" : item.replace("_", " ")}
+    <section className={stylex(layout.stack, gap.lg)}>
+      <WorkspaceHeader label="Ingest" title="Ingest" level={1}>
+        <Button onPress={refresh} isDisabled={loading}>
+          {loading ? "Loading…" : "Refresh"}
+        </Button>
+      </WorkspaceHeader>
+      <SegmentedControl
+        label="Ingest activity"
+        value={view}
+        onChange={(value) => {
+          setView(value as "email" | "webhooks");
+          setToast(null);
+        }}
+        narrowBehavior="select"
+        options={[
+          { value: "email", label: "Email processing" },
+          { value: "webhooks", label: "Webhook requests" },
+        ]}
+      />
+      <Panel title="Filters">
+        <div className={stylex(layout.row, layout.wrap, gap.md)}>
+          {view === "email" ? (
+            <Select
+              label="Email status"
+              value={emailStatus}
+              onChange={(event) => {
+                setEmailStatus(event.target.value);
+                setEmailQuery(initialQuery);
+              }}
+            >
+              {EMAIL_STATUSES.map((item) => (
+                <option key={item} value={item}>
+                  {item === "attention" ? "Needs attention" : item.replace(/_/g, " ")}
+                </option>
+              ))}
+            </Select>
+          ) : (
+            <>
+              <Select
+                label="Provider"
+                value={provider}
+                onChange={(event) => {
+                  setProvider(event.target.value);
+                  setRequestQuery(initialQuery);
+                }}
+              >
+                {PROVIDERS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </Select>
+              <Select
+                label="Environment"
+                value={environment}
+                onChange={(event) => {
+                  setEnvironment(event.target.value);
+                  setRequestQuery(initialQuery);
+                }}
+              >
+                {ENVIRONMENTS.map((item) => (
+                  <option key={item} value={item}>
+                    {item}
+                  </option>
+                ))}
+              </Select>
+            </>
+          )}
+          <Select label="Workspace" value={workspaceId ?? ""} disabled>
+            {!workspaceId && <option value="">Select a workspace in the header</option>}
+            {workspaces.map((workspace) => (
+              <option key={workspace.id} value={workspace.id}>
+                {workspace.name}
               </option>
             ))}
-          </select>
-        ) : (
-          <>
-            <select value={provider} onChange={(event) => setProvider(event.target.value)}>
-              {PROVIDERS.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-            <select value={environment} onChange={(event) => setEnvironment(event.target.value)}>
-              {ENVIRONMENTS.map((item) => (
-                <option key={item} value={item}>
-                  {item}
-                </option>
-              ))}
-            </select>
-          </>
-        )}
-        <select value={workspaceId ?? ""} onChange={() => undefined} disabled>
-          {workspaces.map((workspace) => (
-            <option key={workspace.id} value={workspace.id}>
-              {workspace.name}
-            </option>
-          ))}
-        </select>
-        <button type="button" onClick={refresh} disabled={loading}>
-          {loading ? "Loading..." : "Refresh"}
-        </button>
-      </div>
-
+          </Select>
+        </div>
+      </Panel>
+      {view === "email" && !workspaceId && (
+        <Status>Select a workspace to view email processing.</Status>
+      )}
       {view === "email" && emailIngestions.length > 0 && emailStatus === "attention" && (
-        <div className={stylex(styles.alert)}>
+        <Status tone="warning">
           {emailIngestions.length} email{emailIngestions.length === 1 ? "" : "s"} need attention.
           Select an email to inspect the recorded failure.
           {latestRetryableEmail && (
-            <div className={stylex(styles.actions)}>
-              <button
-                type="button"
-                className={stylex(styles.replayButton)}
-                disabled={retryingEmailIds.has(latestRetryableEmail.id)}
-                onClick={(event) => handleEmailRetry(event, latestRetryableEmail)}
-              >
-                {retryingEmailIds.has(latestRetryableEmail.id)
-                  ? "Retrying latest email..."
-                  : `Retry latest failed email: ${latestRetryableEmail.subject || "No subject"}`}
-              </button>
-            </div>
+            <Button
+              onPress={() => handleEmailRetry(latestRetryableEmail)}
+              busy={retryingEmailIds.has(latestRetryableEmail.id)}
+            >
+              Retry latest failed email: {latestRetryableEmail.subject || "No subject"}
+            </Button>
           )}
-        </div>
+        </Status>
       )}
-
-      {error && <div className={stylex(styles.error)}>{error}</div>}
       {toast && (
-        <div
-          className={stylex(
-            styles.toast,
-            toast.type === "success" && styles.toastSuccess,
-            toast.type === "error" && styles.toastError
-          )}
+        <Status
+          tone={
+            toast.type === "error" ? "danger" : toast.type === "success" ? "success" : "neutral"
+          }
         >
           {toast.message}
-        </div>
+        </Status>
       )}
-
-      {view === "email" ? (
-        <div className={stylex(styles.layout)}>
-          <div className={stylex(styles.list)}>
-            <table>
-              <thead>
-                <tr>
-                  <th>received</th>
-                  <th>status</th>
-                  <th>actions</th>
-                  <th>sender</th>
-                  <th>customer</th>
-                  <th>subject</th>
-                  <th>messages</th>
-                  <th>notes</th>
-                  <th>attachments</th>
-                  <th>failure reason</th>
-                </tr>
-              </thead>
-              <tbody>
-                {emailIngestions.map((ingestion) => (
-                  <tr key={ingestion.id} onClick={() => setSelectedEmail(ingestion)}>
-                    <td>{ingestion.received_at}</td>
-                    <td className={stylex(styles.status)}>{ingestion.status.replace("_", " ")}</td>
-                    <td className={stylex(styles.actionsCell)}>
-                      {ingestion.status === "failed" && ingestion.customer_id ? (
-                        <button
-                          type="button"
-                          className={stylex(styles.replayButton)}
-                          disabled={retryingEmailIds.has(ingestion.id)}
-                          onClick={(event) => handleEmailRetry(event, ingestion)}
-                        >
-                          {retryingEmailIds.has(ingestion.id) ? "Retrying..." : "Retry"}
-                        </button>
-                      ) : ingestion.status === "needs_match" ? (
-                        "Match customer"
-                      ) : (
-                        "-"
-                      )}
-                    </td>
-                    <td>{ingestion.original_sender_email ?? ingestion.forwarding_email}</td>
-                    <td>{ingestion.customer_display_name ?? "Not matched"}</td>
-                    <td>{ingestion.subject ?? "-"}</td>
-                    <td>{ingestion.message_count}</td>
-                    <td>
-                      {ingestion.applied_candidate_count}/{ingestion.candidate_count}
-                    </td>
-                    <td>{ingestion.attachment_count}</td>
-                    <td className={stylex(styles.failureReason)}>
-                      {ingestion.failure_reason ?? "-"}
-                    </td>
-                  </tr>
-                ))}
-                {emailIngestions.length === 0 && (
-                  <tr>
-                    <td colSpan={10} className={stylex(styles.empty)}>
-                      No email processing records for this filter.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <div className={stylex(styles.detail)}>
-            {selectedEmail ? (
+      <div className={stylex(styles.layout)}>
+        {view === "email" ? (
+          <Panel title="Email processing">
+            <DataTable
+              label="email processing records"
+              columns={emailColumns}
+              query={emailQuery}
+              onQueryChange={setEmailQuery}
+              page={{
+                query: emailQuery,
+                items: filteredEmails.slice(
+                  (emailQuery.page - 1) * emailQuery.pageSize,
+                  emailQuery.page * emailQuery.pageSize
+                ),
+                total: filteredEmails.length,
+              }}
+              loading={loading}
+              error={error ?? undefined}
+              onRetry={refresh}
+              getRowId={(item) => item.id}
+              getRowLabel={(item) => item.subject ?? item.id}
+              onOpenRow={setSelectedEmail}
+              rowActions={(item) =>
+                item.status === "failed" && item.customer_id
+                  ? [
+                      {
+                        id: "retry",
+                        label: "Retry processing",
+                        icon: "history",
+                        disabled: retryingEmailIds.has(item.id),
+                        onAction: () => {
+                          void handleEmailRetry(item);
+                        },
+                      },
+                    ]
+                  : []
+              }
+            />
+          </Panel>
+        ) : (
+          <Panel title="Webhook requests">
+            <DataTable
+              label="webhook requests"
+              columns={requestColumns}
+              query={requestQuery}
+              onQueryChange={setRequestQuery}
+              page={{
+                query: requestQuery,
+                items: filteredRequests.slice(
+                  (requestQuery.page - 1) * requestQuery.pageSize,
+                  requestQuery.page * requestQuery.pageSize
+                ),
+                total: filteredRequests.length,
+              }}
+              loading={loading}
+              error={error ?? undefined}
+              onRetry={refresh}
+              getRowId={(item) => item.id}
+              getRowLabel={(item) => item.webhook_id ?? item.id}
+              onOpenRow={(item) => {
+                void loadDetail(item.id);
+              }}
+              rowActions={(item) => [
+                {
+                  id: "replay",
+                  label: item.signature_verified
+                    ? "Replay request"
+                    : "Replay unavailable: signature not verified",
+                  icon: "history",
+                  disabled: !item.signature_verified || replayingIds.has(item.id),
+                  onAction: () => setReplayTarget(item.id),
+                },
+              ]}
+            />
+          </Panel>
+        )}
+        <Panel title={view === "email" ? "Email processing detail" : "Request detail"}>
+          {view === "email" ? (
+            selectedEmail ? (
               <>
-                <h3>Email processing detail</h3>
                 {selectedEmail.status === "failed" && selectedEmail.customer_id && (
-                  <button
-                    type="button"
-                    className={stylex(styles.replayButton)}
-                    disabled={retryingEmailIds.has(selectedEmail.id)}
-                    onClick={(event) => handleEmailRetry(event, selectedEmail)}
+                  <Button
+                    onPress={() => handleEmailRetry(selectedEmail)}
+                    busy={retryingEmailIds.has(selectedEmail.id)}
                   >
-                    {retryingEmailIds.has(selectedEmail.id) ? "Retrying..." : "Retry processing"}
-                  </button>
+                    Retry processing
+                  </Button>
                 )}
-                <pre>{JSON.stringify(selectedEmail, null, 2)}</pre>
+                <pre className={stylex(styles.json)}>{JSON.stringify(selectedEmail, null, 2)}</pre>
               </>
             ) : (
-              <p className={stylex(styles.muted)}>
-                Select an email to inspect its processing details.
-              </p>
-            )}
-          </div>
-        </div>
-      ) : (
-        <div className={stylex(styles.layout)}>
-          <div className={stylex(styles.list)}>
-            <table>
-              <thead>
-                <tr>
-                  <th>received_at</th>
-                  <th>workspace</th>
-                  <th>integration</th>
-                  <th>routed</th>
-                  <th>verified</th>
-                  <th>event</th>
-                  <th>shop</th>
-                  <th>webhook_id</th>
-                  <th>error</th>
-                  <th>actions</th>
-                </tr>
-              </thead>
-              <tbody>
-                {requests.map((request) => (
-                  <tr key={request.id} onClick={() => loadDetail(request.id)}>
-                    <td>{request.received_at}</td>
-                    <td>{workspaceMap.get(request.workspace_id) ?? request.workspace_id}</td>
-                    <td>{request.integration_display_name ?? "-"}</td>
-                    <td>{request.integration_id ? "yes" : "no"}</td>
-                    <td>{request.signature_verified ? "yes" : "no"}</td>
-                    <td>{request.event_type ?? request.topic ?? "-"}</td>
-                    <td>{request.shop_domain ?? "-"}</td>
-                    <td>{request.webhook_id ?? "-"}</td>
-                    <td>{request.verify_error ?? request.emit_error ?? "-"}</td>
-                    <td className={stylex(styles.actionsCell)}>
-                      <button
-                        type="button"
-                        className={stylex(
-                          styles.replayButton,
-                          (!request.signature_verified || replayingIds.has(request.id)) &&
-                            styles.replayButtonDisabled
-                        )}
-                        onClick={(event) => handleReplay(event, request.id)}
-                        disabled={!request.signature_verified || replayingIds.has(request.id)}
-                        title={
-                          request.signature_verified
-                            ? undefined
-                            : "Webhook signature was not verified"
-                        }
-                      >
-                        {replayingIds.has(request.id) ? "Replaying..." : "Replay"}
-                      </button>
-                    </td>
-                  </tr>
-                ))}
-                {requests.length === 0 && (
-                  <tr>
-                    <td colSpan={11} className={stylex(styles.empty)}>
-                      No requests.
-                    </td>
-                  </tr>
-                )}
-              </tbody>
-            </table>
-          </div>
-          <div className={stylex(styles.detail)}>
-            {selected ? (
-              <>
-                <h3>Request Detail</h3>
-                <pre>{JSON.stringify(selected, null, 2)}</pre>
-              </>
-            ) : (
-              <p className={stylex(styles.muted)}>Select a request to inspect.</p>
-            )}
-          </div>
-        </div>
-      )}
+              <Status>Select an email to inspect its processing details.</Status>
+            )
+          ) : detailLoading ? (
+            <Status>Loading request details…</Status>
+          ) : selected ? (
+            <pre className={stylex(styles.json)}>{JSON.stringify(selected, null, 2)}</pre>
+          ) : (
+            <Status>Select a request to inspect.</Status>
+          )}
+        </Panel>
+      </div>
+      <Dialog
+        title="Replay ingest request"
+        description="This will re-enqueue the same event."
+        open={replayTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setReplayTarget(null);
+        }}
+        dismissible={!replayTarget || !replayingIds.has(replayTarget)}
+        footer={
+          <>
+            <Button
+              onPress={() => setReplayTarget(null)}
+              isDisabled={Boolean(replayTarget && replayingIds.has(replayTarget))}
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="primary"
+              busy={Boolean(replayTarget && replayingIds.has(replayTarget))}
+              onPress={() => {
+                if (replayTarget) void handleReplay(replayTarget);
+              }}
+            >
+              Replay
+            </Button>
+          </>
+        }
+      >
+        {replayTarget && <p>Request: {replayTarget}</p>}
+        {toast?.type === "error" && <Status tone="danger">{toast.message}</Status>}
+      </Dialog>
     </section>
   );
 }

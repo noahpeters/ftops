@@ -2,7 +2,18 @@
 
 import { useCallback, useEffect, useMemo, useState, type ChangeEvent } from "react";
 import stylex from "~/lib/stylex";
-import { colors, radius, spacing } from "../../theme/tokens.stylex";
+import {
+  Badge,
+  Button,
+  Panel,
+  Section,
+  Select,
+  SidePanel,
+  Status,
+  TextArea,
+  WorkspaceHeader,
+} from "@from-trees/ui";
+import { color, metrics, space } from "@from-trees/ui/tokens.stylex";
 import {
   completeTaskFile,
   deleteTaskFile,
@@ -32,221 +43,98 @@ const STATUS_OPTIONS = ["scheduled", "in progress", "blocked", "done", "canceled
 
 const styles = stylex.create({
   panel: {
-    padding: "24px 32px",
+    padding: { default: "24px 32px", "@media (max-width: 640px)": "12px 4px" },
   },
   header: {
     display: "flex",
     flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: spacing.md,
-    marginBottom: spacing.lg,
-  },
-  headerMeta: {
-    display: "flex",
-    flexDirection: "column",
-    gap: spacing.xs,
+    gap: space.md,
+    marginBottom: space.lg,
   },
   metaText: {
     fontSize: "14px",
     lineHeight: "1.5",
-    color: colors.textMuted,
+    color: color.muted,
   },
   board: {
     display: "flex",
     flexWrap: "wrap",
-    gap: spacing.lg,
+    gap: space.lg,
     alignItems: "flex-start",
   },
-  lane: {
-    flex: "1 1 240px",
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.md,
-    backgroundColor: colors.surface,
-    minHeight: "220px",
-    display: "flex",
-    flexDirection: "column",
-  },
-  laneHeader: {
-    padding: "12px 14px",
-    borderBottom: `1px solid ${colors.border}`,
-    backgroundColor: colors.surfaceAlt,
-    display: "flex",
-    alignItems: "center",
-    justifyContent: "space-between",
-    fontSize: "14px",
-    lineHeight: "1.5",
-    fontWeight: 600,
-  },
+  lane: { flex: "1 1 240px", minWidth: 0 },
   laneBody: {
     display: "flex",
     flexDirection: "column",
-    gap: spacing.sm,
+    gap: space.sm,
     padding: "12px",
     minHeight: "180px",
   },
-  card: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.sm,
-    padding: "10px 12px",
-    backgroundColor: colors.surface,
-    display: "flex",
-    flexDirection: "column",
-    gap: spacing.xs,
-    cursor: "grab",
-    boxShadow: "0 10px 18px rgba(47, 75, 58, 0.12)",
-  },
+  card: { cursor: "grab", minWidth: 0 },
   cardDragging: {
     opacity: 0.6,
-  },
-  cardTitle: {
-    fontSize: "14px",
-    lineHeight: "1.5",
-    fontWeight: 600,
   },
   cardMeta: {
     display: "flex",
     flexWrap: "wrap",
-    gap: spacing.sm,
+    gap: space.sm,
     fontSize: "12px",
     lineHeight: "1.4",
-    color: colors.textMuted,
-  },
-  badgeOverdue: {
-    backgroundColor: colors.errorBg,
-    color: colors.errorText,
-    borderRadius: radius.sm,
-    padding: "2px 6px",
-    fontSize: "11px",
-    fontWeight: 600,
-  },
-  badgePriority: {
-    backgroundColor: colors.neutralBg,
-    color: colors.neutralText,
-    borderRadius: radius.sm,
-    padding: "2px 6px",
-    fontSize: "11px",
-    fontWeight: 600,
+    color: color.muted,
   },
   cardActions: {
     display: "flex",
-    gap: spacing.xs,
+    gap: space.xs,
     flexWrap: "wrap",
-    marginTop: spacing.xs,
-  },
-  actionButton: {
-    border: `1px solid ${colors.border}`,
-    backgroundColor: colors.surfaceAlt,
-    color: colors.text,
-    padding: "4px 8px",
-    borderRadius: radius.sm,
-    cursor: "pointer",
-    fontSize: "12px",
+    marginTop: space.xs,
   },
   emptyLane: {
-    color: colors.textSubtle,
+    color: color.muted,
     fontSize: "14px",
     lineHeight: "1.5",
-  },
-  error: {
-    color: colors.errorText,
-    fontSize: "14px",
-    lineHeight: "1.5",
-  },
-  drawerOverlay: {
-    position: "fixed",
-    inset: 0,
-    backgroundColor: "rgba(47, 33, 24, 0.18)",
-  },
-  drawer: {
-    position: "fixed",
-    top: 0,
-    right: 0,
-    height: "100vh",
-    width: "420px",
-    maxWidth: "92vw",
-    backgroundColor: colors.surface,
-    borderLeft: `1px solid ${colors.border}`,
-    padding: "20px 18px",
-    display: "flex",
-    flexDirection: "column",
-    gap: spacing.md,
-    overflowY: "auto",
-  },
-  drawerHeader: {
-    display: "flex",
-    justifyContent: "space-between",
-    alignItems: "flex-start",
-    gap: spacing.sm,
-  },
-  drawerTitle: {
-    fontSize: "20px",
-    lineHeight: "1.4",
-    fontWeight: 600,
-  },
-  drawerSection: {
-    display: "flex",
-    flexDirection: "column",
-    gap: spacing.sm,
-    paddingBottom: spacing.md,
-    borderBottom: `1px solid ${colors.border}`,
-  },
-  drawerLabel: {
-    fontSize: "12px",
-    lineHeight: "1.4",
-    textTransform: "uppercase",
-    letterSpacing: "0.08em",
-    color: colors.textSubtle,
   },
   drawerRow: {
     display: "flex",
     flexWrap: "wrap",
-    gap: spacing.sm,
+    gap: space.sm,
     alignItems: "center",
   },
   fileRow: {
     display: "flex",
     justifyContent: "space-between",
-    gap: spacing.sm,
+    gap: space.sm,
     alignItems: "center",
-    border: `1px solid ${colors.border}`,
+    border: `1px solid ${color.border}`,
     padding: "8px 10px",
-    borderRadius: radius.sm,
-    backgroundColor: colors.surfaceAlt,
+    borderRadius: metrics.radius,
+    backgroundColor: color.subtle,
   },
   fileMeta: {
     display: "flex",
     flexDirection: "column",
-    gap: spacing.xs,
+    gap: space.xs,
     fontSize: "12px",
     lineHeight: "1.4",
   },
   notesList: {
     display: "flex",
     flexDirection: "column",
-    gap: spacing.sm,
+    gap: space.sm,
   },
   noteCard: {
-    border: `1px solid ${colors.border}`,
-    borderRadius: radius.sm,
+    border: `1px solid ${color.border}`,
+    borderRadius: metrics.radius,
     padding: "8px 10px",
-    backgroundColor: colors.surfaceAlt,
+    backgroundColor: color.subtle,
     fontSize: "14px",
     lineHeight: "1.5",
   },
   noteMeta: {
     fontSize: "12px",
     lineHeight: "1.4",
-    color: colors.textMuted,
-  },
-  noteInput: {
-    width: "100%",
-    minHeight: "80px",
-    borderRadius: radius.sm,
-    border: `1px solid ${colors.border}`,
-    padding: "8px 10px",
-    fontFamily: "inherit",
-    fontSize: "14px",
+    color: color.muted,
   },
 });
 
@@ -533,21 +421,23 @@ export function TasksKanbanPanel(): JSX.Element {
   return (
     <section className={stylex(styles.panel)}>
       <div className={stylex(styles.header)}>
-        <div className={stylex(styles.headerMeta)}>
-          <h2>Tasks Kanban</h2>
-          {kanban && (
-            <span className={stylex(styles.metaText)}>
-              Week of {formatDate(kanban.weekStart)} – {formatDate(kanban.weekEnd)}
-            </span>
-          )}
-        </div>
-        <button type="button" onClick={loadKanban} disabled={loading}>
+        <WorkspaceHeader
+          label="Tasks"
+          title="Tasks Kanban"
+          level={1}
+          metadata={
+            kanban
+              ? `Week of ${formatDate(kanban.weekStart)} – ${formatDate(kanban.weekEnd)}`
+              : undefined
+          }
+        />
+        <Button type="button" onPress={loadKanban} isDisabled={loading}>
           {loading ? "Refreshing..." : "Refresh"}
-        </button>
+        </Button>
       </div>
 
-      {error && <div className={stylex(styles.error)}>{error}</div>}
-      {loading && !kanban && <p className={stylex(styles.metaText)}>Loading tasks...</p>}
+      {error && <Status tone="danger">{error}</Status>}
+      {loading && !kanban && <Status>Loading tasks…</Status>}
 
       {kanban && (
         <div className={stylex(styles.board)}>
@@ -560,79 +450,79 @@ export function TasksKanbanPanel(): JSX.Element {
                 onDragOver={(event) => event.preventDefault()}
                 onDrop={() => void handleDrop(lane.key, laneTasks.length)}
               >
-                <div className={stylex(styles.laneHeader)}>
-                  <span>{lane.label}</span>
-                  <span>{laneTasks.length}</span>
-                </div>
-                <div className={stylex(styles.laneBody)}>
-                  {laneTasks.length === 0 && (
-                    <span className={stylex(styles.emptyLane)}>No tasks.</span>
-                  )}
-                  {laneTasks.map((task, index) => {
-                    const overdue = isOverdue(task.due_at, kanban.weekStart);
-                    return (
-                      <div
-                        key={task.id}
-                        className={stylex(
-                          styles.card,
-                          dragState?.taskId === task.id && styles.cardDragging
-                        )}
-                        draggable
-                        onDragStart={() => setDragState({ taskId: task.id, fromLane: lane.key })}
-                        onDragEnd={() => setDragState(null)}
-                        onDragOver={(event) => event.preventDefault()}
-                        onDrop={(event) => {
-                          event.preventDefault();
-                          event.stopPropagation();
-                          void handleDrop(lane.key, index);
-                        }}
-                        onClick={() => setActiveTaskId(task.id)}
-                      >
-                        <div className={stylex(styles.cardTitle)}>{task.title}</div>
-                        <div className={stylex(styles.cardMeta)}>
-                          <span>{formatDueDate(task.due_at)}</span>
-                          {overdue && <span className={stylex(styles.badgeOverdue)}>Overdue</span>}
-                          <span className={stylex(styles.badgePriority)}>
-                            Priority {task.priority}
-                          </span>
-                          <span>{task.attachments_count ?? 0} files</span>
+                <Panel title={lane.label} actions={<Badge>{laneTasks.length}</Badge>}>
+                  <div className={stylex(styles.laneBody)}>
+                    {laneTasks.length === 0 && (
+                      <span className={stylex(styles.emptyLane)}>No tasks.</span>
+                    )}
+                    {laneTasks.map((task, index) => {
+                      const overdue = isOverdue(task.due_at, kanban.weekStart);
+                      return (
+                        <div
+                          key={task.id}
+                          className={stylex(
+                            styles.card,
+                            dragState?.taskId === task.id && styles.cardDragging
+                          )}
+                          draggable
+                          onDragStart={() => setDragState({ taskId: task.id, fromLane: lane.key })}
+                          onDragEnd={() => setDragState(null)}
+                          onDragOver={(event) => event.preventDefault()}
+                          onDrop={(event) => {
+                            event.preventDefault();
+                            event.stopPropagation();
+                            void handleDrop(lane.key, index);
+                          }}
+                        >
+                          <Panel
+                            title={task.title}
+                            actions={
+                              <Button
+                                onPress={() => setActiveTaskId(task.id)}
+                                aria-label={`Open task ${task.title}`}
+                              >
+                                Open
+                              </Button>
+                            }
+                          >
+                            <div className={stylex(styles.cardMeta)}>
+                              <span>{formatDueDate(task.due_at)}</span>
+                              {overdue && <Badge tone="danger">Overdue</Badge>}
+                              <Badge>Priority {task.priority}</Badge>
+                              <span>{task.attachments_count ?? 0} files</span>
+                            </div>
+                            <div className={stylex(styles.cardActions)}>
+                              <Button
+                                type="button"
+                                onPress={() => {
+                                  void markDone(task);
+                                }}
+                              >
+                                Mark done
+                              </Button>
+                              <Button
+                                type="button"
+                                onPress={() => {
+                                  void bumpTask(task, lane.key, "up");
+                                }}
+                              >
+                                Priority ↑
+                              </Button>
+                              <Button
+                                type="button"
+                                onPress={() => {
+                                  void bumpTask(task, lane.key, "down");
+                                }}
+                              >
+                                Priority ↓
+                              </Button>
+                            </div>
+                          </Panel>
                         </div>
-                        <div className={stylex(styles.cardActions)}>
-                          <button
-                            type="button"
-                            className={stylex(styles.actionButton)}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void markDone(task);
-                            }}
-                          >
-                            Mark done
-                          </button>
-                          <button
-                            type="button"
-                            className={stylex(styles.actionButton)}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void bumpTask(task, lane.key, "up");
-                            }}
-                          >
-                            Priority ↑
-                          </button>
-                          <button
-                            type="button"
-                            className={stylex(styles.actionButton)}
-                            onClick={(event) => {
-                              event.stopPropagation();
-                              void bumpTask(task, lane.key, "down");
-                            }}
-                          >
-                            Priority ↓
-                          </button>
-                        </div>
-                      </div>
-                    );
-                  })}
-                </div>
+                      );
+                    })}
+                  </div>
+                </Panel>
               </div>
             );
           })}
@@ -640,111 +530,104 @@ export function TasksKanbanPanel(): JSX.Element {
       )}
 
       {activeTask && (
-        <>
-          <div className={stylex(styles.drawerOverlay)} onClick={() => setActiveTaskId(null)} />
-          <aside className={stylex(styles.drawer)}>
-            <div className={stylex(styles.drawerHeader)}>
-              <div>
-                <div className={stylex(styles.drawerLabel)}>Task</div>
-                <div className={stylex(styles.drawerTitle)}>{activeTask.title}</div>
-              </div>
-              <button type="button" onClick={() => setActiveTaskId(null)}>
-                Close
-              </button>
+        <SidePanel
+          title={activeTask.title}
+          open
+          onOpenChange={(open) => {
+            if (!open) setActiveTaskId(null);
+          }}
+        >
+          <Section title="Status">
+            <div className={stylex(styles.drawerRow)}>
+              <Select
+                label="Task status"
+                value={activeTask.status}
+                onChange={(event) => void handleStatusChange(activeTask.id, event.target.value)}
+              >
+                {STATUS_OPTIONS.map((status) => (
+                  <option key={status} value={status}>
+                    {status}
+                  </option>
+                ))}
+              </Select>
+              <span className={stylex(styles.metaText)}>
+                Due {formatDueDate(activeTask.due_at)}
+              </span>
+              <Badge>Priority {activeTask.priority}</Badge>
             </div>
+          </Section>
 
-            <section className={stylex(styles.drawerSection)}>
-              <div className={stylex(styles.drawerLabel)}>Status</div>
-              <div className={stylex(styles.drawerRow)}>
-                <select
-                  value={activeTask.status}
-                  onChange={(event) => void handleStatusChange(activeTask.id, event.target.value)}
-                >
-                  {STATUS_OPTIONS.map((status) => (
-                    <option key={status} value={status}>
-                      {status}
-                    </option>
-                  ))}
-                </select>
-                <span className={stylex(styles.metaText)}>
-                  Due {formatDueDate(activeTask.due_at)}
-                </span>
-                <span className={stylex(styles.badgePriority)}>Priority {activeTask.priority}</span>
-              </div>
-            </section>
+          <Section title="Details">
+            <div className={stylex(styles.metaText)}>
+              {activeTask.description || "No description."}
+            </div>
+            <div className={stylex(styles.drawerRow)}>
+              <span className={stylex(styles.metaText)}>
+                Template ID: {activeTask.template_id || "—"}
+              </span>
+              <span className={stylex(styles.metaText)}>
+                Customer ID: {activeTask.customer_id || "—"}
+              </span>
+            </div>
+          </Section>
 
-            <section className={stylex(styles.drawerSection)}>
-              <div className={stylex(styles.drawerLabel)}>Details</div>
-              <div className={stylex(styles.metaText)}>
-                {activeTask.description || "No description."}
-              </div>
-              <div className={stylex(styles.drawerRow)}>
-                <span className={stylex(styles.metaText)}>
-                  Template ID: {activeTask.template_id || "—"}
-                </span>
-                <span className={stylex(styles.metaText)}>
-                  Customer ID: {activeTask.customer_id || "—"}
-                </span>
-              </div>
-            </section>
-
-            <section className={stylex(styles.drawerSection)}>
-              <div className={stylex(styles.drawerLabel)}>Notes</div>
-              {notesLoading && <span className={stylex(styles.metaText)}>Loading notes...</span>}
-              {noteError && <span className={stylex(styles.error)}>{noteError}</span>}
-              <div className={stylex(styles.notesList)}>
-                {notes.length === 0 && !notesLoading && (
-                  <span className={stylex(styles.metaText)}>No notes yet.</span>
-                )}
-                {notes.map((note) => (
-                  <div key={note.id} className={stylex(styles.noteCard)}>
-                    <div className={stylex(styles.noteMeta)}>
-                      {note.author_email} · {note.created_at}
-                    </div>
-                    <div>{note.body}</div>
+          <Section title="Notes">
+            {notesLoading && <span className={stylex(styles.metaText)}>Loading notes...</span>}
+            {noteError && <Status tone="danger">{noteError}</Status>}
+            <div className={stylex(styles.notesList)}>
+              {notes.length === 0 && !notesLoading && (
+                <span className={stylex(styles.metaText)}>No notes yet.</span>
+              )}
+              {notes.map((note) => (
+                <div key={note.id} className={stylex(styles.noteCard)}>
+                  <div className={stylex(styles.noteMeta)}>
+                    {note.author_email} · {note.created_at}
                   </div>
-                ))}
-              </div>
-              <textarea
-                className={stylex(styles.noteInput)}
-                value={noteDraft}
-                onChange={(event) => setNoteDraft(event.target.value)}
-                placeholder="Add a note..."
-              />
-              <button type="button" onClick={() => void handleAddNote()}>
-                Add note
-              </button>
-            </section>
+                  <div>{note.body}</div>
+                </div>
+              ))}
+            </div>
+            <TextArea
+              label="New task note"
+              value={noteDraft}
+              onChange={(event) => setNoteDraft(event.target.value)}
+              placeholder="Add a note..."
+            />
+            <Button type="button" onPress={() => void handleAddNote()}>
+              Add note
+            </Button>
+          </Section>
 
-            <section className={stylex(styles.drawerSection)}>
-              <div className={stylex(styles.drawerLabel)}>Attachments</div>
-              {filesLoading && <span className={stylex(styles.metaText)}>Loading files...</span>}
-              {fileError && <span className={stylex(styles.error)}>{fileError}</span>}
-              <div className={stylex(styles.notesList)}>
-                {files.length === 0 && !filesLoading && (
-                  <span className={stylex(styles.metaText)}>No files yet.</span>
-                )}
-                {files.map((file) => (
-                  <div key={file.id} className={stylex(styles.fileRow)}>
-                    <div className={stylex(styles.fileMeta)}>
-                      <strong>{file.original_filename}</strong>
-                      <span>{formatFileMeta(file)}</span>
-                    </div>
-                    <div className={stylex(styles.drawerRow)}>
-                      <button type="button" onClick={() => void handleDownload(file)}>
-                        Download
-                      </button>
-                      <button type="button" onClick={() => void handleDelete(file.id)}>
-                        Delete
-                      </button>
-                    </div>
+          <Section title="Attachments">
+            {filesLoading && <span className={stylex(styles.metaText)}>Loading files...</span>}
+            {fileError && <Status tone="danger">{fileError}</Status>}
+            <div className={stylex(styles.notesList)}>
+              {files.length === 0 && !filesLoading && (
+                <span className={stylex(styles.metaText)}>No files yet.</span>
+              )}
+              {files.map((file) => (
+                <div key={file.id} className={stylex(styles.fileRow)}>
+                  <div className={stylex(styles.fileMeta)}>
+                    <strong>{file.original_filename}</strong>
+                    <span>{formatFileMeta(file)}</span>
                   </div>
-                ))}
-              </div>
+                  <div className={stylex(styles.drawerRow)}>
+                    <Button type="button" onPress={() => void handleDownload(file)}>
+                      Download
+                    </Button>
+                    <Button type="button" onPress={() => void handleDelete(file.id)}>
+                      Delete
+                    </Button>
+                  </div>
+                </div>
+              ))}
+            </div>
+            <label>
+              Upload task attachment
               <input type="file" onChange={handleUpload} />
-            </section>
-          </aside>
-        </>
+            </label>
+          </Section>
+        </SidePanel>
       )}
     </section>
   );
