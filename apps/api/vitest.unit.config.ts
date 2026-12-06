@@ -9,9 +9,10 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    // Several unit suites start Miniflare and apply the full migration history.
-    // Use the same startup budget as integration tests on shared runners.
-    testTimeout: 30_000,
     include: ["test/unit/**/*.test.ts"],
+    // Some unit fixtures start Miniflare and apply every D1 migration.
+    // Match the integration suite's bounded budget on shared runners.
+    fileParallelism: false,
+    testTimeout: 30_000,
   },
 });

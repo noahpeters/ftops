@@ -1,4 +1,5 @@
 import { processQuoSmsWebhook } from "../services/quoSms";
+import { processCustomerEmailRouting } from "../services/customerEmailRouting";
 import type { Env, EventQueuePayload } from "../lib/types";
 import { nowISO } from "../lib/utils";
 import { processCommercialRecordUpserted } from "./commercialRecordUpserted";
@@ -14,8 +15,17 @@ export async function processEventMessage(msg: EventQueuePayload, env: Env): Pro
   if (msg.source === "ftops" && msg.type === "customer.email.extract") {
     const ingestionId = (msg.payload as { ingestionId?: string } | undefined)?.ingestionId;
     if (!ingestionId) throw new Error("customer_email_ingestion_payload_invalid");
+    const routed = await processCustomerEmailRouting(env, ingestionId);
+    if (routed) {
+      await processCustomerEmailIngestion(env, ingestionId);
+      return;
+    }
+    await processCustomerEmailRouting(env, ingestionId, true);
     const handledByDoodle = await processDoodleCustomerEmailIngestion(env, ingestionId);
-    if (!handledByDoodle) await processCustomerEmailIngestion(env, ingestionId);
+    if (!handledByDoodle) {
+      await processCustomerEmailIngestion(env, ingestionId);
+      await processCustomerEmailRouting(env, ingestionId, true);
+    }
     return;
   }
   if (msg.source === "ftops" && msg.type === "quo.contact.sync") {

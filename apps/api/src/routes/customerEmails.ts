@@ -1,3 +1,8 @@
+import {
+  isInquiryReplyAddress,
+  receiveInquiryReply,
+  processInquiryReply,
+} from "../services/inquiryReplyIngestion";
 import { canAccessWorkspace, canAdminWorkspace, requireActor } from "../lib/access";
 import { badRequest, forbidden, json, methodNotAllowed, notFound } from "../lib/http";
 import type { Env } from "../lib/types";
@@ -19,7 +24,7 @@ export async function handleCustomerEmails(
   _ctx: ExecutionContext,
   url: URL
 ) {
-  if (segments[0] === "inbound") return await receiveInbound(request, env);
+  if (segments[0] === "inbound") return await receiveInbound(request, env, _ctx);
   const auth = await requireActor(env, request);
   if (!auth.ok) return auth.response;
   const actor = auth.actor;
@@ -58,6 +63,22 @@ export async function handleCustomerEmails(
       )
       .all();
     return json(result.results ?? []);
+  }
+
+  if (segments[0] === "deliveries") {
+    if (request.method !== "GET") return methodNotAllowed(["GET"]);
+    const workspaceId = url.searchParams.get("workspaceId")?.trim() || "";
+    if (!workspaceId) return badRequest("missing_workspace_id");
+    if (!canAccessWorkspace(actor, workspaceId)) return forbidden("forbidden");
+    const rows = await env.DB.prepare(
+      `SELECT d.id,d.recipient,d.state,d.attempts,d.next_attempt,d.last_error,d.provider_id,
+      m.direction,m.ingestion_id,m.created_at,c.id AS conversation_id,c.customer_id
+      FROM customer_email_deliveries d JOIN customer_email_route_messages m ON m.id=d.message_id
+      JOIN customer_email_conversations c ON c.id=m.conversation_id WHERE c.workspace_id=? ORDER BY m.created_at DESC LIMIT 100`
+    )
+      .bind(workspaceId)
+      .all();
+    return json(rows.results ?? []);
   }
 
   if (segments[0] === "forwarders" || segments[0] === "mailboxes") {
@@ -197,24 +218,28 @@ export async function handleCustomerEmails(
   return notFound("Route not found");
 }
 
-async function receiveInbound(request: Request, env: Env) {
+async function receiveInbound(request: Request, env: Env, ctx: ExecutionContext) {
   if (request.method !== "POST") return methodNotAllowed(["POST"]);
   if (request.headers.get("x-ftops-email-signature-version") === "2") {
     if (!(await verifyInboundEmailStreamRequest(request, env)))
       return forbidden("invalid_signature");
     if (!request.body) return badRequest("email_size_invalid");
     try {
-      const result = await receiveCustomerEmailStream(env, {
+      const inquiryReply = isInquiryReplyAddress(request.headers.get("x-ftops-envelope-to") || "");
+      const result = await (inquiryReply ? receiveInquiryReply : receiveCustomerEmailStream)(env, {
         raw: request.body,
         rawSize: Number(request.headers.get("x-ftops-raw-size")),
         forwardingEmail: request.headers.get("x-ftops-envelope-from") || "",
         envelopeTo: request.headers.get("x-ftops-envelope-to") || "",
       });
+      if (inquiryReply && !result.duplicate) ctx.waitUntil(processInquiryReply(env, result.id));
       return json(result, result.duplicate ? 200 : 202);
     } catch (error) {
       return inboundError(error);
     }
   }
+  if (normalizeEmail(request.headers.get("x-ftops-envelope-to") || "").startsWith("reply+"))
+    return forbidden("invalid_signature");
   const raw = await request.arrayBuffer();
   if (!(await verifyInboundEmailRequest(request, raw, env))) return forbidden("invalid_signature");
   try {
@@ -230,7 +255,11 @@ async function receiveInbound(request: Request, env: Env) {
 }
 function inboundError(error: unknown) {
   const message = error instanceof Error ? error.message : "email_ingestion_failed";
-  if (message === "email_forwarder_not_authorized" || message === "email_mailbox_not_configured")
+  if (
+    message === "email_forwarder_not_authorized" ||
+    message === "email_staff_sender_not_authorized" ||
+    message === "email_mailbox_not_configured"
+  )
     return forbidden(message);
   if (message === "email_size_invalid" || message === "email_size_mismatch")
     return badRequest(message);

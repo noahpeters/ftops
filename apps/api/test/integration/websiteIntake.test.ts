@@ -158,7 +158,20 @@ describe("website intake", () => {
     const ctx = {
       waitUntil: (job: Promise<unknown>) => jobs.push(job),
     } as unknown as ExecutionContext;
-    const mail = vi.fn(async () => Response.json({ id: "test-receipt" }));
+    env.INQUIRY_SENDER_DOMAIN_IDS = JSON.stringify({ "example.test": "domain-test" });
+    const mail = vi.fn(async (url: string) =>
+      url.includes("/domains/")
+        ? Response.json({
+            name: "example.test",
+            status: "verified",
+            capabilities: { sending: "enabled" },
+            records: [
+              { record: "DKIM", status: "verified" },
+              { record: "SPF", status: "verified" },
+            ],
+          })
+        : Response.json({ id: "test-receipt" })
+    );
     vi.stubGlobal("fetch", mail);
     const api = (path: string, body?: unknown, member = "admin") =>
       handleApiProxyRequest(
@@ -270,9 +283,9 @@ describe("website intake", () => {
         .first<string>("customer_id");
       expect(mail).toHaveBeenCalledTimes(1);
       const emails = () =>
-        mail.mock.calls.map((call) =>
-          JSON.parse((call as unknown as [string, RequestInit])[1].body as string)
-        );
+        mail.mock.calls
+          .filter((call) => !String(call[0]).includes("/domains/"))
+          .map((call) => JSON.parse((call as unknown as [string, RequestInit])[1].body as string));
       expect(emails()[0].text).toContain(
         "/customers/" + customer + "?inquiry=" + receipt.submissionId
       );
@@ -312,8 +325,10 @@ describe("website intake", () => {
         details: { label: string; text: string }[];
       }[];
       expect(draft).toMatchObject({
-        from: "hello@fromtrees.studio",
-        replyTo: "staff@example.test",
+        from: "staff@example.test",
+        replyTo: expect.stringMatching(
+          /FTOPS monitored|^reply\+[a-f0-9]{32}@ops\.fromtrees\.studio$/
+        ),
         cc: ["staff@example.test"],
       });
       expect(draft.text).toBe("Hi Original, about Walnut table for six.");
@@ -357,11 +372,13 @@ describe("website intake", () => {
       const responses = await Promise.all([send(cc), send(cc)]);
       expect(responses.map((response) => response.status)).toEqual([202, 202]);
       await Promise.all(jobs);
-      expect(mail).toHaveBeenCalledTimes(2);
+      expect(mail.mock.calls.filter((call) => !String(call[0]).includes("/domains/"))).toHaveLength(
+        2
+      );
       expect(emails()[1]).toMatchObject({
         to: "person@example.com",
-        from: "hello@fromtrees.studio",
-        reply_to: "staff@example.test",
+        from: "staff@example.test",
+        reply_to: expect.stringMatching(/^reply\+[a-f0-9]{32}@ops\.fromtrees\.studio$/),
         cc: ["staff@example.test", "Design@example.test"],
         subject: "Walnut samples",
         text: "We can show you two finishes.",
@@ -374,8 +391,10 @@ describe("website intake", () => {
       const [sent] = (await (await api("customer/" + customer)).json()) as unknown[];
       expect(sent).toMatchObject({
         state: "sent",
-        from: "hello@fromtrees.studio",
-        replyTo: "staff@example.test",
+        from: "staff@example.test",
+        replyTo: expect.stringMatching(
+          /FTOPS monitored|^reply\+[a-f0-9]{32}@ops\.fromtrees\.studio$/
+        ),
         cc: ["staff@example.test", "Design@example.test"],
         files: [{ filename: "guide.txt" }, { filename: "samples.txt" }],
       });

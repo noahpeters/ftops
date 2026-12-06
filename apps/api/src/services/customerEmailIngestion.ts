@@ -1,3 +1,4 @@
+import { resolveEmailRecipient } from "./customerEmailRouting";
 import type { Env } from "../lib/types";
 import { nowISO } from "../lib/utils";
 import { enqueueCustomerNoteFollowUpAnalysis } from "./customerFollowUp";
@@ -102,25 +103,7 @@ export async function receiveCustomerEmail(
     throw new Error("email_size_invalid");
   const forwardingEmail = normalizeEmail(input.forwardingEmail);
   const envelopeTo = normalizeEmail(input.envelopeTo);
-  const mailbox = await env.DB.prepare(
-    `SELECT workspace_id FROM email_ingestion_mailboxes WHERE address=? AND enabled=1`
-  )
-    .bind(envelopeTo)
-    .first<{ workspace_id: string }>();
-  if (!mailbox) throw new Error("email_mailbox_not_configured");
-  const forwarder = await env.DB.prepare(
-    `SELECT 1 FROM email_ingestion_forwarders WHERE workspace_id=? AND email=? AND enabled=1`
-  )
-    .bind(mailbox.workspace_id, forwardingEmail)
-    .first();
-  if (!forwarder) {
-    const customerSender = await env.DB.prepare(
-      `SELECT 1 FROM contacts WHERE workspace_id=? AND lower(email)=? LIMIT 1`
-    )
-      .bind(mailbox.workspace_id, forwardingEmail)
-      .first();
-    if (!customerSender) throw new Error("email_forwarder_not_authorized");
-  }
+  const mailbox = await resolveEmailRecipient(env, envelopeTo, forwardingEmail);
 
   const hash = await sha256Hex(input.raw);
   const existing = await env.DB.prepare(
@@ -139,8 +122,8 @@ export async function receiveCustomerEmail(
   });
   await env.DB.prepare(
     `INSERT INTO customer_email_ingestions
-      (id,workspace_id,forwarding_email,envelope_to,raw_storage_key,raw_sha256,raw_size_bytes,status,received_at,created_at,updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+      (id,workspace_id,forwarding_email,envelope_to,raw_storage_key,raw_sha256,raw_size_bytes,status,received_at,created_at,updated_at,conversation_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
   )
     .bind(
       id,
@@ -153,7 +136,8 @@ export async function receiveCustomerEmail(
       "queued",
       now,
       now,
-      now
+      now,
+      mailbox.conversation_id
     )
     .run();
   await env.EVENT_QUEUE.send({
@@ -180,25 +164,7 @@ export async function receiveCustomerEmailStream(
     throw new Error("email_size_invalid");
   const forwardingEmail = normalizeEmail(input.forwardingEmail);
   const envelopeTo = normalizeEmail(input.envelopeTo);
-  const mailbox = await env.DB.prepare(
-    `SELECT workspace_id FROM email_ingestion_mailboxes WHERE address=? AND enabled=1`
-  )
-    .bind(envelopeTo)
-    .first<{ workspace_id: string }>();
-  if (!mailbox) throw new Error("email_mailbox_not_configured");
-  const forwarder = await env.DB.prepare(
-    `SELECT 1 FROM email_ingestion_forwarders WHERE workspace_id=? AND email=? AND enabled=1`
-  )
-    .bind(mailbox.workspace_id, forwardingEmail)
-    .first();
-  if (!forwarder) {
-    const customerSender = await env.DB.prepare(
-      `SELECT 1 FROM contacts WHERE workspace_id=? AND lower(email)=? LIMIT 1`
-    )
-      .bind(mailbox.workspace_id, forwardingEmail)
-      .first();
-    if (!customerSender) throw new Error("email_forwarder_not_authorized");
-  }
+  const mailbox = await resolveEmailRecipient(env, envelopeTo, forwardingEmail);
 
   const id = crypto.randomUUID();
   const storageKey = `customer-emails/${mailbox.workspace_id}/${id}.eml`;
@@ -230,8 +196,8 @@ export async function receiveCustomerEmailStream(
   const now = nowISO();
   await env.DB.prepare(
     `INSERT INTO customer_email_ingestions
-      (id,workspace_id,forwarding_email,envelope_to,raw_storage_key,raw_sha256,raw_size_bytes,status,received_at,created_at,updated_at)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?)`
+      (id,workspace_id,forwarding_email,envelope_to,raw_storage_key,raw_sha256,raw_size_bytes,status,received_at,created_at,updated_at,conversation_id)
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
   )
     .bind(
       id,
@@ -244,7 +210,8 @@ export async function receiveCustomerEmailStream(
       "queued",
       now,
       now,
-      now
+      now,
+      mailbox.conversation_id
     )
     .run();
   await env.EVENT_QUEUE.send({
@@ -434,7 +401,7 @@ export function customerEmailStaleBeforeISO(now = Date.now()) {
 export async function recoverStaleCustomerEmailIngestions(env: Env, now = Date.now()) {
   const stale = await env.DB.prepare(
     `SELECT id FROM customer_email_ingestions
-     WHERE status='processing' AND updated_at<=?
+     WHERE status IN ('queued','processing','failed') AND coalesce(failure_reason,'') NOT IN ('email_routing_loop_or_sender_mismatch','email_routing_loop','email_staff_sender_not_authorized','email_conversation_not_found','email_sender_authentication_failed') AND updated_at<=?
      ORDER BY updated_at LIMIT 20`
   )
     .bind(customerEmailStaleBeforeISO(now))
@@ -445,7 +412,7 @@ export async function recoverStaleCustomerEmailIngestions(env: Env, now = Date.n
     const update = await env.DB.prepare(
       `UPDATE customer_email_ingestions
        SET status='queued',failure_reason='interrupted_processing_requeued',updated_at=?
-       WHERE id=? AND status='processing' AND updated_at<=?`
+       WHERE id=? AND status IN ('queued','processing','failed') AND updated_at<=?`
     )
       .bind(updatedAt, row.id, customerEmailStaleBeforeISO(now))
       .run();

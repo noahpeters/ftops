@@ -1,3 +1,4 @@
+import { requireAuthorizedInquirySender } from "./inquirySender";
 import type { Env } from "../lib/types";
 
 export const defaultTemplate = {
@@ -145,6 +146,7 @@ export type Mail = {
   files?: FileRef[];
   reply_to?: string;
   cc?: string[];
+  headers?: Record<string, string>;
 };
 export async function deliver(env: Env, id: string, kind: string) {
   const now = Date.now();
@@ -166,6 +168,16 @@ export async function deliver(env: Env, id: string, kind: string) {
   }
   try {
     const { files = [], ...message } = JSON.parse(job.payload) as Mail;
+    if (kind === "reply") {
+      const route = await env.DB.prepare(
+        "SELECT recipient,address FROM inquiry_reply_routes WHERE submission_id=?"
+      )
+        .bind(id)
+        .first<{ recipient: string; address: string }>();
+      if (!route || message.from !== route.recipient || message.reply_to !== route.address)
+        throw Error("unsafe_legacy_reply");
+      await requireAuthorizedInquirySender(env, message.from);
+    }
     const attachments = [];
     for (const file of files) {
       const prefix = file.replyUpload ? "inquiry-replies/" : "inquiry-templates/";

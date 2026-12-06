@@ -6,6 +6,7 @@ const MULTIPART_PART_BYTES = 5 * 1024 * 1024;
 
 export type StreamedAttachment = {
   filename: string | null;
+  contentId?: string;
   mimeType: string;
   size: number;
   sha256: string;
@@ -85,7 +86,8 @@ export async function uploadStreamToR2(
 export async function parseEmailFromR2(
   bucket: R2Bucket,
   rawStorageKey: string,
-  attachmentKey: (attachment: AttachmentStream, index: number) => string
+  attachmentKey: (attachment: AttachmentStream, index: number) => string,
+  preserveAttachedMessages = false
 ): Promise<StreamedEmail> {
   const object = await bucket.get(rawStorageKey);
   if (!object) throw new Error("email_source_not_found");
@@ -94,7 +96,8 @@ export async function parseEmailFromR2(
     Readable.from(object.body as unknown as AsyncIterable<Uint8Array>),
     bucket,
     attachmentKey,
-    { value: 0 }
+    { value: 0 },
+    preserveAttachedMessages
   );
 }
 
@@ -102,7 +105,8 @@ async function parseEmailStream(
   source: Readable,
   bucket: R2Bucket,
   attachmentKey: (attachment: AttachmentStream, index: number) => string,
-  attachmentIndex: { value: number }
+  attachmentIndex: { value: number },
+  preserveAttachedMessages = false
 ): Promise<StreamedEmail> {
   const parser = new MailParser({
     checksumAlgo: "sha256",
@@ -126,7 +130,7 @@ async function parseEmailStream(
     }
     const index = attachmentIndex.value++;
     const task = (
-      part.contentType.toLowerCase() === "message/rfc822"
+      !preserveAttachedMessages && part.contentType.toLowerCase() === "message/rfc822"
         ? parseEmailStream(part.content as Readable, bucket, attachmentKey, attachmentIndex).then(
             (nested) => {
               nestedEmails.push(nested);
@@ -207,6 +211,7 @@ async function uploadAttachment(
   }
   return {
     filename: attachment.filename || null,
+    contentId: attachment.contentId?.replace(/^<|>$/g, ""),
     mimeType: attachment.contentType || "application/octet-stream",
     size: attachment.size || 0,
     sha256: attachment.checksum || "",

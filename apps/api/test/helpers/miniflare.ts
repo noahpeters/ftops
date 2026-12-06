@@ -17,6 +17,8 @@ export async function createTestEnv(options?: { env?: Record<string, unknown> })
     const mf = new Miniflare({
       script: "export default { fetch() { return new Response('ok'); } }",
       modules: true,
+      // Tests use local bindings and do not need live request.cf metadata.
+      cf: false,
       d1Databases: { DB: "test-db" },
       r2Buckets: {
         R2_TASK_FILES_BUCKET: "test-task-files",
@@ -85,7 +87,7 @@ async function execSql(db: D1Database, sql: string) {
     .map((statement) => statement.trim())
     .filter((statement) => statement.length > 0);
 
-  // Preserve statement order while avoiding an emulator RPC for every statement.
-  // Keep each migration atomic, including migrations that rebuild tables.
+  // Keep statement order while avoiding a separate runtime round trip for each
+  // statement in every test's fresh database.
   if (statements.length) await db.batch(statements.map((statement) => db.prepare(statement)));
 }

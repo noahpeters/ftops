@@ -12,8 +12,9 @@ export default defineConfig({
   },
   test: {
     environment: "node",
-    // Ingress integration tests start Miniflare and apply the full migration history.
-    testTimeout: 30_000,
     include: ["test/**/*.test.ts"],
+    // Ingress fixtures start Miniflare and apply the shared API migrations.
+    fileParallelism: false,
+    testTimeout: 30_000,
   },
 });

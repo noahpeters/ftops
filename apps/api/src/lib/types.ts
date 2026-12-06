@@ -25,6 +25,7 @@ export type Env = {
   QBO_OAUTH_STATE_SECRET?: string;
   QBO_REDIRECT_URI?: string;
   RESEND_API_KEY?: string;
+  INQUIRY_SENDER_DOMAIN_IDS?: string;
   DAILY_SUMMARY_FROM_EMAIL?: string;
   DAILY_SUMMARY_FROM_NAME?: string;
   DAILY_SUMMARY_TIMEZONE?: string;

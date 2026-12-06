@@ -73,7 +73,7 @@ a 15-second timeout; mapping validation fails closed.
 
 ## Local verification
 
-Apply migration `0045_quo_sms.sql` through the usual migration workflow. Prior
+Apply migration `0047_quo_sms.sql` through the usual migration workflow. Prior
 migration files are unchanged. The generated migration manifest includes it.
 
 Run `node scripts/verify-quo-sms.cjs` after installing dependencies (Node 22.13+).
