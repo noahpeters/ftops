@@ -1,7 +1,7 @@
 import type { Env } from "../lib/types";
 
-export const validEmailAddress = (value: string) =>
-  value.length <= 254 && /^[^\s@,;<>]+@[^\s@,;<>]+\.[^\s@,;<>]+$/.test(value);
+import { validEmail as validEmailAddress } from "./inquirySender";
+export { validEmailAddress };
 
 // Shared send-as contract for task #36. Grants must reflect provider-verified identities.
 // A forwarder entry alone never grants permission to send as a staff member.

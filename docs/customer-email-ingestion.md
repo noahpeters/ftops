@@ -125,7 +125,7 @@ processing and transient failed ingestions are recovered by hourly maintenance.
 Inquiry replies use a 32-character token. Forwarded customer conversations use a
 hyphenated UUID. Both reach the same Email Worker and require signed streaming
 ingress. The conversation route also checks enabled workspace membership and
-the exact configured From grant. Provision a staff grant only after the
+the exact configured From grant. Before each delivery, FTOPS uses the same live provider domain, SPF and DKIM verification as inquiry replies. Provision a staff grant only after the
 email provider authorizes the From identity, using lowercase email addresses:
 
 ```sql

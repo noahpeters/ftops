@@ -112,6 +112,7 @@ function setup() {
     R2_CUSTOMER_EMAILS_BUCKET: bucket(),
     R2_TASK_FILES_BUCKET: bucket(),
     RESEND_API_KEY: "test-only",
+    INQUIRY_SENDER_DOMAIN_IDS: JSON.stringify({ "one.staff.com": "one", "two.staff.com": "two" }),
   };
   for (const w of ["one", "two"]) {
     sql
@@ -342,6 +343,18 @@ test("provider failure retries immutable payload and idempotency key without dup
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (_url, options) => {
+    if (_url.startsWith("https://api.resend.com/domains/")) {
+      const domain = _url.split("/").pop() + ".staff.com";
+      return Response.json({
+        name: domain,
+        status: "verified",
+        capabilities: { sending: "enabled" },
+        records: [
+          { record: "DKIM", status: "verified" },
+          { record: "SPF", status: "verified" },
+        ],
+      });
+    }
     calls.push(options);
     return calls.length === 1
       ? new Response("", { status: 503 })
@@ -518,6 +531,18 @@ test("overlapping delivery workers claim each pending recipient only once", asyn
   const originalFetch = globalThis.fetch;
   const calls = [];
   globalThis.fetch = async (_url, options) => {
+    if (_url.startsWith("https://api.resend.com/domains/")) {
+      const domain = _url.split("/").pop() + ".staff.com";
+      return Response.json({
+        name: domain,
+        status: "verified",
+        capabilities: { sending: "enabled" },
+        records: [
+          { record: "DKIM", status: "verified" },
+          { record: "SPF", status: "verified" },
+        ],
+      });
+    }
     calls.push(JSON.parse(options.body).to);
     return Response.json({ id: "receipt" });
   };
@@ -609,6 +634,18 @@ test("provider acceptance followed by receipt persistence failure reuses the pro
   const accepted = new Set();
   const calls = [];
   globalThis.fetch = async (_url, options) => {
+    if (_url.startsWith("https://api.resend.com/domains/")) {
+      const domain = _url.split("/").pop() + ".staff.com";
+      return Response.json({
+        name: domain,
+        status: "verified",
+        capabilities: { sending: "enabled" },
+        records: [
+          { record: "DKIM", status: "verified" },
+          { record: "SPF", status: "verified" },
+        ],
+      });
+    }
     const key = options.headers["idempotency-key"];
     accepted.add(key);
     calls.push(options);

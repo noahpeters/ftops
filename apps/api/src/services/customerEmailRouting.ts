@@ -1,3 +1,4 @@
+import { requireAuthorizedInquirySender } from "./inquirySender";
 import { requireCloudflareDmarc } from "./emailAuthentication";
 import type { Env } from "../lib/types";
 import { parseEmailFromR2, type StreamedEmail, type StreamedAttachment } from "./streamingMime";
@@ -425,7 +426,7 @@ export async function retryCustomerEmailDeliveries(env: Env) {
           ...(a.contentId ? { content_id: a.contentId } : {}),
         });
       }
-      if (!env.RESEND_API_KEY) throw new Error("missing_email_configuration");
+      await requireAuthorizedInquirySender(env, mail.from);
       const response = await fetch("https://api.resend.com/emails", {
         method: "POST",
         headers: {

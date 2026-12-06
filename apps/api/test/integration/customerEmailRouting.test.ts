@@ -11,6 +11,7 @@ it("routes real MIME through ingestion, protects attachments and records a staff
   const context = await createTestEnv({
     env: {
       RESEND_API_KEY: "test-only",
+      INQUIRY_SENDER_DOMAIN_IDS: JSON.stringify({ "example.com": "example" }),
       AI: {
         run: async () => ({
           response: { subject: "Project", summary: "Confirmed", confidence: 1 },
@@ -167,6 +168,16 @@ it("routes real MIME through ingestion, protects attachments and records a staff
     vi.stubGlobal(
       "fetch",
       vi.fn(async (_url: string, init: RequestInit) => {
+        if (_url === "https://api.resend.com/domains/example")
+          return Response.json({
+            name: "example.com",
+            status: "verified",
+            capabilities: { sending: "enabled" },
+            records: [
+              { record: "DKIM", status: "verified" },
+              { record: "SPF", status: "verified" },
+            ],
+          });
         sent.push(JSON.parse(String(init.body)));
         return Response.json({ id: "test-receipt" });
       })
