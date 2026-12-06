@@ -19,7 +19,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - name: Install
         run: npm ci --workspaces
@@ -40,7 +40,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - name: Install
         run: npm ci --workspaces
@@ -93,7 +93,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - name: Install
         run: npm ci --workspaces
@@ -111,7 +111,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - name: Install
         run: npm ci --workspaces
@@ -132,7 +132,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - name: Install
         run: npm ci --workspaces
@@ -159,6 +159,13 @@ jobs:
           EMAIL_ROUTING_SUBDOMAIN: ops.fromtrees.studio
           EMAIL_ROUTING_ADDRESS: doodle@ops.fromtrees.studio
           EMAIL_ROUTING_WORKER: ftops-email
+      - name: Configure staff reply Email Routing address
+        run: node apps/email/scripts/configure-production-routing.mjs
+        env:
+          EMAIL_ROUTING_ZONE_ID: 982a2f6326b49667cacb772402329374
+          EMAIL_ROUTING_SUBDOMAIN: ops.fromtrees.studio
+          EMAIL_ROUTING_ADDRESS: reply@ops.fromtrees.studio
+          EMAIL_ROUTING_WORKER: ftops-email
 
   deploy-ui:
     runs-on: ubuntu-latest
@@ -171,7 +178,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/setup-node@v4
         with:
-          node-version: 20
+          node-version: 24
           cache: npm
       - name: Install
         run: npm ci --workspaces

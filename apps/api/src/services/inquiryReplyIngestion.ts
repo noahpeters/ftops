@@ -16,7 +16,7 @@ type Receipt = { id: string; raw_key: string; envelope_from: string; first_send:
 const normalizeEmail = (value: string) => value.trim().toLowerCase();
 const maxBytes = 25 * 1024 * 1024;
 export function isInquiryReplyAddress(address: string) {
-  return normalizeEmail(address).startsWith("reply+");
+  return /^reply\+[a-f0-9]{32}@/.test(normalizeEmail(address));
 }
 async function readMail(env: Env, key: string) {
   const temporary: string[] = [];

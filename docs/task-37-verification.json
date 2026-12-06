@@ -1,0 +1,348 @@
+{
+  "base": "a8ef5042e2fe02eaa7c4c75dd186d4b3219177ea",
+  "recovered_implementation_files": [
+    {
+      "path": ".github/workflows/ci.yml",
+      "sha256": "f6d74f7c0beecdfdb7ee0008312fdc268940ea9b31e50d3c0a6780624aaea5f0"
+    },
+    {
+      "path": ".github/workflows/main.yml",
+      "sha256": "750848e39b15bb84cf7283a62ecb789ba5e4d0f0938e10d769a3ee68a3dcdbd6"
+    },
+    {
+      "path": "README.md",
+      "sha256": "ecd32661e676e8fc6cb228a36efa6780da7d73fdbc76c1d5b881bd8a451b22bb"
+    },
+    {
+      "path": "apps/api/migrations/0045_customer_email_routing.sql",
+      "sha256": "6cf38e26d882279542c039351466c9142cb536f7280a05910e5705f96d351198"
+    },
+    {
+      "path": "apps/api/package.json",
+      "sha256": "e08494c1d3d3672927ac0d2de9f0e84346bbe61faeba2b30c82d4ab83e850e66"
+    },
+    {
+      "path": "apps/api/src/generated/migrationsManifest.ts",
+      "sha256": "4647eeede1c333fb815428047672a37f791af4f01c06bfec39f9c322b9c4b758"
+    },
+    {
+      "path": "apps/api/src/index.ts",
+      "sha256": "3ddd350edab4e2626286689003db0d39d78a0e3acfa78218920528fce68aee2d"
+    },
+    {
+      "path": "apps/api/src/processors/eventProcessor.ts",
+      "sha256": "1f4ee03c7ef471ae3b306c6540b845d87b5e23fdff99bb5c0b7ed1d7636b930c"
+    },
+    {
+      "path": "apps/api/src/routes/customerEmails.ts",
+      "sha256": "4fdacd53428b92007a2096bc1de527b2198a6a541f4e6178096763053ead17cc"
+    },
+    {
+      "path": "apps/api/src/services/customerEmailIngestion.ts",
+      "sha256": "b4a048d7e3724bb6b767ced2558cfbd1418f4a158a9d2f0a944b15f6f8789e07"
+    },
+    {
+      "path": "apps/api/src/services/customerEmailRouting.ts",
+      "sha256": "c00cef82eaa39a74c70efb63c3b6325c0da000cf9c4b24b936f46c3dd42d5a31"
+    },
+    {
+      "path": "apps/api/src/services/emailAuthentication.ts",
+      "sha256": "0e068a55af96076edecc46e801d0d1117cacdc316d903de7a1fe08a59f6923aa"
+    },
+    {
+      "path": "apps/api/src/services/staffEmailSender.ts",
+      "sha256": "8b4a1933f7dcda18feb6c97ceca631b519ab93bed8c5eb016b6075075e8ea4c1"
+    },
+    {
+      "path": "apps/api/src/services/streamingMime.ts",
+      "sha256": "1ec8250f8f55587b9769ec15daef6e73e12bc9ce66754f1ddf91e680b1b6c7b5"
+    },
+    {
+      "path": "apps/api/test/helpers/miniflare.ts",
+      "sha256": "e62317eb17a48396ff20daee42c895e0ccc00b9ad432cfeee68333c2dc8a8bef"
+    },
+    {
+      "path": "apps/api/test/integration/customerEmailRouting.test.ts",
+      "sha256": "58c48d2a0d4a9ba7de4a2c990f0d5eb65775518feb5e4a3412781f56386e67fb"
+    },
+    {
+      "path": "apps/api/test/standalone/customerEmailRouting.test.mjs",
+      "sha256": "d9b223b71ce61ca70476eda1a965831516d35b512e377e1db95c1dc7f9d019b1"
+    },
+    {
+      "path": "apps/api/vitest.unit.config.ts",
+      "sha256": "bc4cf8aee1e1054f0f08fcdddc48c68f5ec9898f1ab3d184ba1350061485dd08"
+    },
+    {
+      "path": "docs/customer-email-ingestion.md",
+      "sha256": "dab99911f10e4cfefc3e1f6022e891d17bfc7373a207bc69f4fe46f862c75c41"
+    }
+  ],
+  "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+  "source_hash_algorithm": "SHA256 over sorted git ls-files -co --exclude-standard paths; each path UTF8 + NUL + hexadecimal SHA256(file bytes), with no separator after digest. Captured before adding these receipt files.",
+  "equivalent_prior_raw_digest_sha256": "b4ac5b1dc60c5403779d58af1e86241b3880d62e9690356a54f6d52610d3b881",
+  "checks": [
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/customers.test.ts",
+      "exit": 0,
+      "seconds": 19.9,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 10,
+      "output_sha256": "833e8ad8795ebc15315db804ce74d568252ca305dd0e0a1a8e7551a6b44f43c8"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/dailySummary.test.ts",
+      "exit": 0,
+      "seconds": 4.5,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 2,
+      "output_sha256": "697155a12cd31872977e7c7e216d93c6caedf8201a273b6e693d7816e02f4d5c"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/h2AcquisitionIngest.test.ts",
+      "exit": 0,
+      "seconds": 2.8,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 1,
+      "output_sha256": "86d1bdbe0c73776a7795c58d77b79850b927cdaeeee903108fae9089fa3d1a87"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/ingestQueue.test.ts",
+      "exit": 0,
+      "seconds": 4.5,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 2,
+      "output_sha256": "5d59bc999f3aacea3c6c2b4bb59b3307b9762d66f2d94c5d4065244267458408"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/ingestRequests.test.ts",
+      "exit": 0,
+      "seconds": 4.6,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 2,
+      "output_sha256": "89520c6be745e2713e9bf1902105cf16da4b5d28baa57bde9660d9c545842993"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/materialize.test.ts",
+      "exit": 0,
+      "seconds": 7.4,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 4,
+      "output_sha256": "0f49979d1aee988247df5089aad5722c102658eeeaf7ee4dc00f958e6d684dca"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/preferences.test.ts",
+      "exit": 0,
+      "seconds": 3.7,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 1,
+      "output_sha256": "71ba7c195d1b2378f31d59f6dbb8dcab596c37a7789bfd4e847f7a248cd8b344"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/qboBootstrap.test.ts",
+      "exit": 0,
+      "seconds": 10.1,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 2,
+      "output_sha256": "2f09dd502684a386755e4b20d29af90960b0ee0e452c62f457ad7171d5dabfcc"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/qboOAuth.test.ts",
+      "exit": 0,
+      "seconds": 8.7,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 6,
+      "output_sha256": "f72b9867eee239bd0db20abe9b59311c83e68bc0979cc9babafc8eb3ce686064"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/quickbooksSync.test.ts",
+      "exit": 0,
+      "seconds": 4.7,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 2,
+      "output_sha256": "2ca159fc11b21aecf3fb85d731d91e9aa02ec49453d673b7d832df0751682030"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/quoCallWebhook.test.ts",
+      "exit": 0,
+      "seconds": 10.0,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 5,
+      "output_sha256": "e11bbbb666514859971571b382a5374f9753e9763fe48a11d5b3a6b4fed54bcc"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/quoConversationSync.test.ts",
+      "exit": 0,
+      "seconds": 12.8,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 8,
+      "output_sha256": "0558cd4b98598fb8577b551cd31006b701a8ab44b6f37a7bbbc093a6e9b13029"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/quoSync.test.ts",
+      "exit": 0,
+      "seconds": 4.9,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 1,
+      "output_sha256": "47533bf5e502fa2cc17ca3a9182025cb1db9969b14cc1643f8df5c2be571c976"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/tasksNotes.test.ts",
+      "exit": 0,
+      "seconds": 7.6,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 4,
+      "output_sha256": "a35dbafd1f1d1a175a2033f25e4003a946952c2042989cfd905cfb4710ffddaf"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/websiteAnalytics.test.ts",
+      "exit": 0,
+      "seconds": 4.0,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 1,
+      "output_sha256": "b4f07c03e0236b179ce60cf656bbf7ffff2341597b8f4a099398fd6d5ce314f7"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/websiteIntake.test.ts",
+      "exit": 0,
+      "seconds": 25.4,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 16,
+      "output_sha256": "b861071f89e766de10dccc004dc6bb619fb9ebb652027217b4a2d2a536edaa86"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/workspaces.test.ts",
+      "exit": 0,
+      "seconds": 8.8,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 6,
+      "output_sha256": "0e4e2c2b1b325a42dbdf755a998e7ea7ff4956a402f0ed3f6d9d178c77941272"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/commercialRecords.test.ts",
+      "exit": 0,
+      "seconds": 7.7,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 5,
+      "output_sha256": "e7f24ae2eafb9f5a315c9d924f6f8b5ab8fcddc3d8f5fd931210535ee7397b22"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/configuratorRuntime.test.ts",
+      "exit": 0,
+      "seconds": 2.7,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 1,
+      "output_sha256": "291bd9f3ab942c5d00970551564e29ad226ad7b50562d9ccd609cda030666c76"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/corsIntegrations.test.ts",
+      "exit": 0,
+      "seconds": 5.5,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 3,
+      "output_sha256": "e399ce81c38dc5c3e11ae077a7d6cb94a4c98c7ff8fb302900bd91111ba53e28"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/customerEmailIngestion.test.ts",
+      "exit": 0,
+      "seconds": 17.6,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 10,
+      "output_sha256": "459ec1faa8ead21b53f5ffa0d3f765891949797934415762907c9728e4328dec"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/customerEmailRouting.test.ts",
+      "exit": 0,
+      "seconds": 6.2,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 1,
+      "output_sha256": "61362fcd79f2c865752ab4d135c78539ee881e5178de38430aeca38fce22c169"
+    },
+    {
+      "command": "npm --workspace apps/api run test:int -- test/integration/customerQualification.test.ts",
+      "exit": 0,
+      "seconds": 8.3,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 3,
+      "output_sha256": "42b6c0119d6ae0624605e601f964e3576082061b10217abc9c7baa2089ff1003"
+    },
+    {
+      "command": "npm --workspace apps/api run tidy",
+      "exit": 0,
+      "seconds": 32.2,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 74,
+      "output_sha256": "da1bbd5b3ed5f4ba706e6544dcb7ebae3faa2833f409b153e0b61b68d7cc0999"
+    },
+    {
+      "command": "npm --workspace apps/api run test:routing",
+      "exit": 0,
+      "seconds": 0.8,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 14,
+      "output_sha256": "13b09522e1208ec088e9382e0c1ebba3dec5e52dfa9a7d12dc079a15d3f882bd"
+    },
+    {
+      "command": "npm --workspace apps/webhooks run verify",
+      "exit": 0,
+      "seconds": 15.2,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 4,
+      "output_sha256": "20b60c7d8704bb4b3b46bb82d9631829471cd9f78331d7547305762256943172"
+    },
+    {
+      "command": "npm --workspace apps/email run verify",
+      "exit": 0,
+      "seconds": 6.8,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "tests_passed": 4,
+      "output_sha256": "b689c48ab8c50c5463e37dde0796100cae0ed2d1a62bb4bca8ddba3463a36ec4"
+    },
+    {
+      "command": "npm --workspace apps/ui run verify",
+      "exit": 0,
+      "seconds": 32.0,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "output_sha256": "f2b4a30c9199b7921723f6a52a297a24c1f6eb10bd10de31b7a5d5908498a129"
+    },
+    {
+      "command": "node --test scripts/meta-qualified-lead-test.test.mjs",
+      "exit": 0,
+      "seconds": 0.2,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "output_sha256": "203d3e40df4afb260b4fbcb7558d8e59b6ccb87d9c0f8cd1da147a0c4e3a57bf"
+    },
+    {
+      "command": "npm run check:migration-edits",
+      "exit": 0,
+      "seconds": 0.3,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "output_sha256": "4fe566b108263eb9b300db08dc72caf318e24c11f0c4149b5f0916a01a024e11"
+    },
+    {
+      "command": "git diff --check",
+      "exit": 0,
+      "seconds": 0.0,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "output_sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "command": "CI=1 WRANGLER_SEND_METRICS=false WRANGLER_HIDE_BANNER=true npm run build",
+      "exit": 0,
+      "seconds": 22.9,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "output_sha256": "2be04d2ea65a9f42e637a7fb4680a83de1578137eecae53594c9a509770cd3dd"
+    },
+    {
+      "command": "npm --workspace apps/api exec -- vitest run --config /tmp/ftops-verification/planning.config.mjs",
+      "exit": 0,
+      "tests_passed": 9,
+      "source_sha256": "bb8c25d5a631cef832c56f33c78a94db067585df68e0389b0f5390c810fc2657",
+      "config": "export default { test: { environment: 'node', include: ['src/planning/__tests__/**/*.test.ts'] } };"
+    }
+  ],
+  "outstanding_required_local_checks": [],
+  "browser": "No repository browser/e2e scripts or configuration supplied. Metis configured capture is publisher-owned.",
+  "publication": "Not attempted. Configured publisher must open/update a non-draft PR.",
+  "task_36": "Unlanded checkpoint 4e176845-a2db-4195-80d9-59214de7fdbf on same base; source not exposed locally, so no combined-patch verification claimed. Shared authorizedStaffSender and grant schema define compatibility. Migration 0045 is unique on current base; publisher must reconcile numbering/shared edits when composing #36."
+}
