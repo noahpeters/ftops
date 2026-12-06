@@ -1,4 +1,8 @@
+import { staffIdentity } from "./staffIdentity";
+
 export function getActorEmail(request: Request): string {
+  const staff = staffIdentity.get(request);
+  if (staff) return staff.email;
   const accessEmail =
     request.headers.get("Cf-Access-Authenticated-User-Email") ??
     request.headers.get("cf-access-authenticated-user-email") ??

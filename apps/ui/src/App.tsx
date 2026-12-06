@@ -781,7 +781,7 @@ export default function App(): JSX.Element {
                   onChange={(event) => setDebugEmail(event.target.value)}
                 />
               )}
-              <a className={stylex(styles.logout)} href="/cdn-cgi/access/logout">
+              <a className={stylex(styles.logout)} href="/auth/sign-out">
                 Log out
               </a>
             </div>

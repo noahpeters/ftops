@@ -1,15 +1,8 @@
 # Cloudflare Zero Trust Access (Terraform)
 
-This directory codifies Access configuration for:
+Terraform manages the shared Access policies and the exact public bypasses for `/legal/privacy` and `/legal/eula` here.
 
-- ops.from-trees.com (Access application)
-- shared Access policy used by the app
-- exact-path public bypass applications for `/legal/privacy` and `/legal/eula`
-
-The legal bypass applications are intentionally limited to those two paths. The broader
-`ops.from-trees.com/*` application remains protected by the administrator policy. Access is
-allowed for the explicitly configured administrator email addresses and users whose verified
-email belongs to an allowed domain, currently `fromtrees.studio`.
+The reviewed release retires the legacy FTOPS staff gate through an isolated Terraform plan after it deploys the Custos UI. See [FTOPS workspace sign-in](../../../docs/workspace-sign-in.md).
 
 ## Authenticate
 

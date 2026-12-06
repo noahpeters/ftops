@@ -1,9 +1,12 @@
+import type { StaffIdentity } from "./signIn";
+
 type FetcherLike = {
   fetch: typeof fetch;
 };
 
 type ApiProxyEnv = {
   API?: FetcherLike;
+  STAFF_API?: FetcherLike;
 };
 
 type AllowlistEntry = {
@@ -119,14 +122,26 @@ const ALLOWLIST: AllowlistEntry[] = [
   { methods: new Set(["PUT"]), pattern: /^\/preferences\/[^/]+$/ },
 ];
 
-export async function handleApiProxyRequest(request: Request, env: ApiProxyEnv): Promise<Response> {
+export async function handleApiProxyRequest(
+  request: Request,
+  env: ApiProxyEnv,
+  identity?: StaffIdentity
+): Promise<Response> {
   const url = new URL(request.url);
   const path = stripApiPrefix(url.pathname);
   if (!path) {
     return jsonError("not_found", 404);
   }
 
-  if (!hasAccessHeader(request.headers)) {
+  if (
+    identity &&
+    !["GET", "HEAD"].includes(request.method) &&
+    request.headers.get("origin") !== url.origin
+  ) {
+    return jsonError("origin_not_allowed", 403);
+  }
+
+  if (!identity && !hasAccessHeader(request.headers)) {
     return jsonError("unauthorized", 401);
   }
 
@@ -134,7 +149,8 @@ export async function handleApiProxyRequest(request: Request, env: ApiProxyEnv):
     return jsonError("proxy_not_allowed", 403);
   }
 
-  if (!env.API) {
+  const api = identity ? env.STAFF_API : env.API;
+  if (!api) {
     return jsonError("api_binding_missing", 502);
   }
 
@@ -142,6 +158,14 @@ export async function handleApiProxyRequest(request: Request, env: ApiProxyEnv):
   upstream.search = url.search;
 
   const headers = buildProxyHeaders(request.headers);
+  if (identity) {
+    for (const name of ACCESS_HEADER_KEYS) {
+      if (name !== "origin") headers.delete(name);
+    }
+    headers.set("x-ftops-staff-email", identity.email);
+    if (identity.workspaceId) headers.set("x-ftops-staff-workspace", identity.workspaceId);
+    if (identity.native) headers.set("x-ftops-staff-native", "true");
+  }
   const isReplyUpload =
     /^\/inquiry-replies\/[^/]+\/send\/[^/]+$/.test(path) &&
     headers.get("content-type")?.startsWith("multipart/form-data");
@@ -154,7 +178,7 @@ export async function handleApiProxyRequest(request: Request, env: ApiProxyEnv):
   };
   const upstreamRequest = new Request(upstream.toString(), init);
 
-  return await env.API.fetch(upstreamRequest);
+  return await api.fetch(upstreamRequest);
 }
 
 function stripApiPrefix(pathname: string) {

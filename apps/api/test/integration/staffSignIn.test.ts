@@ -1,0 +1,276 @@
+import { createHash, randomBytes } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { build } from "esbuild";
+import { base64url, SignJWT, exportJWK, generateKeyPair } from "jose";
+import { Miniflare } from "miniflare";
+import { expect, it } from "vitest";
+
+const origin = "https://ops.from-trees.com";
+const custosIssuer = "https://signin.from-trees.com";
+const workspaceIssuer = "https://workspace.example.com";
+
+it("signs staff in through Custos or a workspace provider and scopes the private FTOPS API", async () => {
+  const { publicKey, privateKey } = await generateKeyPair("RS256");
+  const jwk = { ...(await exportJWK(publicKey)), kid: "synthetic" };
+  const email = "existing@example.com";
+  const clientSecret = "synthetic-client-secret";
+  const sessionKey = base64url.encode(new Uint8Array(randomBytes(32)));
+  const workspaceLink = base64url.encode(new Uint8Array(randomBytes(32)));
+  const identities = { member: email };
+  const settings = {
+    sessionKey,
+    custos: { clientSecret, identities },
+    workspaces: {
+      [workspaceLink]: {
+        workspaceId: "team_one",
+        issuer: workspaceIssuer,
+        authorizationEndpoint: workspaceIssuer + "/authorize",
+        tokenEndpoint: workspaceIssuer + "/token",
+        jwksUri: workspaceIssuer + "/jwks",
+        clientId: "team-one",
+        clientSecret,
+        identities,
+      },
+    },
+  };
+  const directory = mkdtempSync(join(tmpdir(), "ftops-staff-api-"));
+  let api: string;
+  try {
+    execFileSync(
+      "../../node_modules/.bin/wrangler",
+      ["deploy", "--dry-run", "--outdir", directory],
+      { env: { ...process.env, WRANGLER_SEND_METRICS: "false" } }
+    );
+    api = readFileSync(join(directory, "production.js"), "utf8");
+  } finally {
+    rmSync(directory, { recursive: true, force: true });
+  }
+  const ui = await build({
+    stdin: {
+      contents: `
+        import { createWorker } from "../ui/src/worker/createWorker";
+        export default createWorker(async () => { throw Error("Unexpected document render in sign-in test"); });
+      `,
+      resolveDir: process.cwd(),
+      loader: "ts",
+    },
+    bundle: true,
+    format: "esm",
+    write: false,
+  });
+  let tokenClaims: Record<string, unknown> = {};
+  let authorization = new URL(origin);
+  let tokenRequests = 0;
+  const mf = new Miniflare({
+    workers: [
+      {
+        name: "ui",
+        modules: [{ type: "ESModule", path: "ui.js", contents: ui.outputFiles[0].text }],
+        compatibilityDate: "2026-01-01",
+        bindings: { FTOPS_AUTH: JSON.stringify(settings), FTOPS_REQUIRE_AUTH: "true" },
+        serviceBindings: { STAFF_API: { name: "api", entrypoint: "StaffApi" } },
+        outboundService: async (request) => {
+          const url = new URL(request.url);
+          if (url.pathname === "/jwks") return Response.json({ keys: [jwk] });
+          tokenRequests += 1;
+          expect(url.origin).toBe(authorization.origin);
+          const form = new URLSearchParams(await request.text());
+          expect(form.get("redirect_uri")).toBe(authorization.searchParams.get("redirect_uri"));
+          expect(createHash("sha256").update(form.get("code_verifier")!).digest("base64url")).toBe(
+            authorization.searchParams.get("code_challenge")
+          );
+          expect(request.headers.get("authorization")).toBe(
+            "Basic " + btoa(authorization.searchParams.get("client_id") + ":" + clientSecret)
+          );
+          const now = Math.floor(Date.now() / 1000);
+          const id_token = await new SignJWT({
+            iss: url.origin,
+            aud: authorization.searchParams.get("client_id")!,
+            sub: "member",
+            email: "verified-primary@example.com",
+            email_verified: true,
+            nonce: authorization.searchParams.get("nonce"),
+            iat: now,
+            exp: now + 300,
+            auth_time: now - 60,
+            ...tokenClaims,
+          })
+            .setProtectedHeader({ alg: "RS256", kid: jwk.kid })
+            .sign(privateKey);
+          return Response.json({ id_token });
+        },
+      },
+      {
+        name: "api",
+        modules: true,
+        script: api,
+        compatibilityDate: "2026-01-01",
+        compatibilityFlags: ["nodejs_compat"],
+        d1Databases: ["DB"],
+      },
+    ],
+  });
+  try {
+    const db = await mf.getD1Database("DB", "api");
+    await db.exec(
+      "CREATE TABLE users (workspace_id TEXT,email TEXT,workspace_admin INTEGER,system_admin INTEGER);"
+    );
+    await db
+      .prepare("INSERT INTO users VALUES ('team_one', ?, 1, 1), ('team_two', ?, 0, 0)")
+      .bind(email, email)
+      .run();
+    await db.exec("CREATE TABLE workspaces (id TEXT, name TEXT);");
+    await db.exec(
+      "INSERT INTO workspaces VALUES ('team_one','Team One'),('team_two','Team Two'),('unrelated','Private Company')"
+    );
+    const request = (path: string, init?: Parameters<Miniflare["dispatchFetch"]>[1]) =>
+      mf.dispatchFetch(origin + path, { redirect: "manual", ...init });
+    const cookies = (response: Awaited<ReturnType<typeof request>>, name: string) => ({
+      cookie: response.headers
+        .getSetCookie()
+        .find((entry) => entry.startsWith(name + "="))!
+        .split(";")[0],
+    });
+    const post = (
+      path: string,
+      body: Record<string, string>,
+      headers: Record<string, string> = {}
+    ) =>
+      request(path, {
+        method: "POST",
+        headers: { origin, ...headers },
+        body: new URLSearchParams(body),
+      });
+    async function follow(response: Awaited<ReturnType<typeof request>>) {
+      if (response.status === 200) {
+        const html = await response.text();
+        expect(html).toContain('http-equiv="refresh"');
+        const href = /<a href="([^"]+)">Continue<\/a>/.exec(html)?.[1];
+        authorization = new URL(href!.replaceAll("&amp;", "&"));
+      } else {
+        expect(response.status).toBe(303);
+        authorization = new URL(response.headers.get("location")!);
+      }
+      return cookies(response, "__Host-ftops-login");
+    }
+    function finish(
+      id: string,
+      headers: Record<string, string>,
+      extra: Record<string, string> = {}
+    ) {
+      const params = new URLSearchParams({
+        code: "fixture-code",
+        state: authorization.searchParams.get("state")!,
+        iss: authorization.origin,
+        ...extra,
+      });
+      return request("/auth/callback/" + id + "?" + params, { headers });
+    }
+    const home = await request("/tasks");
+    expect(home.status).toBe(303);
+    const login = await request(home.headers.get("location")!);
+    const signInPage = await login.text();
+    expect(signInPage).toContain("Email address");
+    for (const privateValue of [
+      "team_one",
+      "Team One",
+      "Private Company",
+      workspaceIssuer,
+      workspaceLink,
+    ]) {
+      expect(signInPage).not.toContain(privateValue);
+    }
+    expect((await request("/auth/choose")).status).toBe(403);
+    expect((await request("/auth/start/" + workspaceLink)).status).toBe(404);
+    const accessHeaders = {
+      "cf-access-authenticated-user-email": email,
+      "x-ftops-staff-email": email,
+    };
+    expect((await request("/api/me", { headers: accessHeaders })).status).toBe(401);
+    const native = await follow(await post("/auth/sign-in", { email, next: "/tasks" }));
+    expect(authorization.origin).toBe(custosIssuer);
+    expect(authorization.searchParams.get("login_hint")).toBe(email);
+    expect((await finish(workspaceLink, native)).status).toBe(403);
+    expect((await finish("custos", native, { state: "wrong" })).status).toBe(403);
+    expect(tokenRequests).toBe(0);
+    const routed = await finish("custos", native);
+    expect(routed.headers.get("location")).toBe("/auth/choose");
+    const chooser = cookies(routed, "__Host-ftops-choose");
+    const names = await (await request("/auth/choose", { headers: chooser })).text();
+    expect(names).toMatch(/Team One.*Team Two/s);
+    expect(names).not.toContain("Private Company");
+    expect((await post("/auth/choose", { workspace: "unrelated" }, chooser)).status).toBe(403);
+    await follow(await post("/auth/choose", { workspace: "team_one" }, chooser));
+    expect(authorization.origin).toBe(workspaceIssuer);
+    const signed = await post("/auth/choose", { workspace: "team_two" }, chooser);
+    expect(signed.status).toBe(303);
+    expect(signed.headers.get("location")).toBe("/tasks?workspace=team_two");
+    const nativeCookie = signed.headers
+      .getSetCookie()
+      .find((entry) => entry.startsWith("__Host-ftops-session="))!;
+    expect(Number(/Max-Age=(\d+)/.exec(nativeCookie)?.[1])).toBeLessThanOrEqual(604740);
+    const nativeActor = await (
+      await request("/api/me", { headers: cookies(signed, "__Host-ftops-session") })
+    ).json();
+    expect(nativeActor).toMatchObject({ email, isSystemAdmin: true, workspaceIds: ["team_two"] });
+
+    await db.exec("DELETE FROM workspaces WHERE id='team_two'");
+    const single = await follow(await post("/auth/sign-in", { email, next: "/tasks" }));
+    const workspace = await follow(await finish("custos", single));
+    expect(authorization.origin).toBe(workspaceIssuer);
+    expect(authorization.searchParams.get("login_hint")).toBe(email);
+    expect(authorization.searchParams.get("redirect_uri")).toBe(
+      origin + "/auth/callback/" + workspaceLink
+    );
+    tokenClaims = { iss: custosIssuer };
+    expect((await finish(workspaceLink, workspace)).status).toBe(403);
+    tokenClaims = {};
+    const member = await finish(workspaceLink, workspace);
+    expect(member.status).toBe(303);
+    expect(member.headers.get("location")).toBe("/tasks?workspace=team_one");
+    const headers = {
+      cookie: member.headers
+        .getSetCookie()
+        .find((entry) => entry.startsWith("__Host-ftops-session="))!
+        .split(";")[0],
+      "x-ftops-staff-workspace": "team_two",
+      "x-ftops-staff-email": "spoof@example.com",
+    };
+    const actor = await (await request("/api/me", { headers })).json();
+    expect(actor).toMatchObject({
+      email,
+      isSystemAdmin: false,
+      workspaceIds: ["team_one"],
+      workspaceAdminIds: ["team_one"],
+    });
+    await db.exec("INSERT INTO workspaces VALUES ('team_two','Team Two')");
+    expect((await request("/api/workspaces/team_two", { headers })).status).toBe(403);
+    expect((await request("/api/events", { headers })).status).toBe(403);
+    expect(
+      (
+        await request("/api/projects", {
+          method: "POST",
+          headers: { ...headers, origin: "https://other.example" },
+        })
+      ).status
+    ).toBe(403);
+    await db.exec("DELETE FROM users WHERE workspace_id='team_one'");
+    expect((await request("/api/me", { headers })).status).toBe(403);
+    const out = await request("/auth/sign-out", {
+      method: "POST",
+      headers: { ...headers, origin },
+    });
+    expect(out.status).toBe(303);
+    expect(out.headers.get("location")).toBe("/auth/signed-out");
+    expect(
+      out.headers
+        .getSetCookie()
+        .some((entry) => entry.startsWith("__Host-ftops-session=;") && entry.endsWith("Max-Age=0"))
+    ).toBe(true);
+  } finally {
+    await mf.dispose();
+  }
+});

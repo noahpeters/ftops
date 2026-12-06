@@ -3,6 +3,7 @@ compatibility_date = "2026-01-01"
 compatibility_flags = ["nodejs_compat"]
 main = "src/production.ts"
 workers_dev = false
+preview_urls = false
 
 # Only integration-authenticated website intake is public. Staff API routes are
 # reached through the ftops-ui service binding, never a broad hostname route.

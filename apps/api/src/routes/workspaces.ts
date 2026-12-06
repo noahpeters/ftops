@@ -91,6 +91,8 @@ export async function handleWorkspaces(
     return methodNotAllowed(["GET", "POST"]);
   }
 
+  if (!canAccessWorkspace(actor, segments[0])) return forbidden("forbidden");
+
   if (segments.length === 1 && request.method === "GET") {
     const workspace = await env.DB.prepare(
       "SELECT id, slug, name, created_at, updated_at FROM workspaces WHERE id = ?"
@@ -100,17 +102,11 @@ export async function handleWorkspaces(
     if (!workspace) {
       return notFound("Workspace not found");
     }
-    if (!canAccessWorkspace(actor, segments[0])) {
-      return forbidden("forbidden");
-    }
     return json(workspace);
   }
 
   if (segments.length === 2 && segments[1] === "users") {
     const workspaceId = segments[0];
-    if (!canAccessWorkspace(actor, workspaceId)) {
-      return forbidden("forbidden");
-    }
     const workspace = await env.DB.prepare("SELECT id FROM workspaces WHERE id = ?")
       .bind(workspaceId)
       .first();
