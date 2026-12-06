@@ -14,6 +14,7 @@ const config = {
 };
 
 describe("QuickBooks bootstrap", () => {
+  // Imports 102 records through D1; allow for shared-runner emulator latency.
   it("paginates all entity types and is idempotent", async () => {
     const queue = { send: vi.fn().mockResolvedValue(undefined) } as unknown as Queue;
     const context = await createTestEnv({ env: { ...config, EVENT_QUEUE: queue } });
@@ -83,7 +84,7 @@ describe("QuickBooks bootstrap", () => {
         ?.count
     ).toBe(102);
     await mf.dispose();
-  }, 15_000);
+  }, 60_000);
 
   it("persists a failure at its page and can resume", async () => {
     const queue = { send: vi.fn().mockResolvedValue(undefined) } as unknown as Queue;

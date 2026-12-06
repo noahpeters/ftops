@@ -1,3 +1,4 @@
+import { processQuoSmsWebhook } from "../services/quoSms";
 import { processCustomerEmailRouting } from "../services/customerEmailRouting";
 import type { Env, EventQueuePayload } from "../lib/types";
 import { nowISO } from "../lib/utils";
@@ -58,6 +59,14 @@ export async function processEventMessage(msg: EventQueuePayload, env: Env): Pro
         received_at: string;
       }>();
     if (!ingest) throw new Error("quo_ingest_request_not_found_or_unverified");
+    if (
+      await processQuoSmsWebhook(env, {
+        workspaceId: ingest.workspace_id,
+        integrationId: ingest.integration_id,
+        body: JSON.parse(ingest.body_json || ingest.body_text),
+      })
+    )
+      return;
     await processQuoCallWebhook(env, {
       workspaceId: ingest.workspace_id,
       integrationId: ingest.integration_id,

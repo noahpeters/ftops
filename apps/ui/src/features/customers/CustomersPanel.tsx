@@ -6,6 +6,7 @@ import {
   customerTableSort,
   customerStatuses,
 } from "./CustomerDirectory";
+import { CustomerSms } from "./CustomerSms";
 import { InquiryReplies } from "./InquiryReplies";
 import { CustomerQualification } from "./CustomerQualification";
 import {
@@ -1172,6 +1173,11 @@ export function CustomersPanel({
                         ))}
                       </Panel>
                     )}
+                    <CustomerSms
+                      key={customerId}
+                      customerId={customerId!}
+                      onSent={() => void reloadDetail()}
+                    />
                     <Panel
                       title="Recent notes"
                       actions={

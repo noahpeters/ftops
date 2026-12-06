@@ -1,3 +1,4 @@
+import { handleSmsMappings } from "./quoSms";
 import { badRequest, forbidden, json, methodNotAllowed, notFound, serverError } from "../lib/http";
 import type { Env } from "../lib/types";
 import { decryptSecrets, encryptSecrets } from "../lib/crypto/secrets";
@@ -26,6 +27,8 @@ export async function handleIntegrations(
     return actorResult.response;
   }
   const { actor } = actorResult;
+  if (segments.length === 1 && segments[0] === "quo-sms-mappings")
+    return await handleSmsMappings(request, env, actor, url);
 
   if (segments[0] === "qbo" && segments.length === 2) {
     return await handleQboIntegration(segments.slice(1), request, env, url, actor);
