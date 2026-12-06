@@ -164,6 +164,7 @@ export async function handleApiProxyRequest(
     }
     headers.set("x-ftops-staff-email", identity.email);
     if (identity.workspaceId) headers.set("x-ftops-staff-workspace", identity.workspaceId);
+    if (identity.native) headers.set("x-ftops-staff-native", "true");
   }
   const isReplyUpload =
     /^\/inquiry-replies\/[^/]+\/send\/[^/]+$/.test(path) &&

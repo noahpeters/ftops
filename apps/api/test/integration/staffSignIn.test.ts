@@ -18,13 +18,14 @@ it("signs staff in through Custos or a workspace provider and scopes the private
   const email = "existing@example.com";
   const clientSecret = "synthetic-client-secret";
   const sessionKey = base64url.encode(new Uint8Array(randomBytes(32)));
+  const workspaceLink = base64url.encode(new Uint8Array(randomBytes(32)));
   const identities = { member: email };
   const settings = {
     sessionKey,
     custos: { clientSecret, identities },
     workspaces: {
-      team_one: {
-        label: "Team One",
+      [workspaceLink]: {
+        workspaceId: "team_one",
         issuer: workspaceIssuer,
         authorizationEndpoint: workspaceIssuer + "/authorize",
         tokenEndpoint: workspaceIssuer + "/token",
@@ -121,13 +122,39 @@ it("signs staff in through Custos or a workspace provider and scopes the private
       .prepare("INSERT INTO users VALUES ('team_one', ?, 1, 1), ('team_two', ?, 0, 0)")
       .bind(email, email)
       .run();
+    await db.exec("CREATE TABLE workspaces (id TEXT, name TEXT);");
+    await db.exec(
+      "INSERT INTO workspaces VALUES ('team_one','Team One'),('team_two','Team Two'),('unrelated','Private Company')"
+    );
     const request = (path: string, init?: Parameters<Miniflare["dispatchFetch"]>[1]) =>
       mf.dispatchFetch(origin + path, { redirect: "manual", ...init });
-    async function start(id: string) {
-      const response = await request("/auth/start/" + id + "?next=%2Ftasks");
-      expect(response.status).toBe(303);
-      authorization = new URL(response.headers.get("location")!);
-      return { cookie: response.headers.get("set-cookie")!.split(";")[0] };
+    const cookies = (response: Awaited<ReturnType<typeof request>>, name: string) => ({
+      cookie: response.headers
+        .getSetCookie()
+        .find((entry) => entry.startsWith(name + "="))!
+        .split(";")[0],
+    });
+    const post = (
+      path: string,
+      body: Record<string, string>,
+      headers: Record<string, string> = {}
+    ) =>
+      request(path, {
+        method: "POST",
+        headers: { origin, ...headers },
+        body: new URLSearchParams(body),
+      });
+    async function follow(response: Awaited<ReturnType<typeof request>>) {
+      if (response.status === 200) {
+        const html = await response.text();
+        expect(html).toContain('http-equiv="refresh"');
+        const href = /<a href="([^"]+)">Continue<\/a>/.exec(html)?.[1];
+        authorization = new URL(href!.replaceAll("&amp;", "&"));
+      } else {
+        expect(response.status).toBe(303);
+        authorization = new URL(response.headers.get("location")!);
+      }
+      return cookies(response, "__Host-ftops-login");
     }
     function finish(
       id: string,
@@ -145,39 +172,65 @@ it("signs staff in through Custos or a workspace provider and scopes the private
     const home = await request("/tasks");
     expect(home.status).toBe(303);
     const login = await request(home.headers.get("location")!);
-    expect(await login.text()).toMatch(/Sign in with Custos.*Team One/s);
+    const signInPage = await login.text();
+    expect(signInPage).toContain("Email address");
+    for (const privateValue of [
+      "team_one",
+      "Team One",
+      "Private Company",
+      workspaceIssuer,
+      workspaceLink,
+    ]) {
+      expect(signInPage).not.toContain(privateValue);
+    }
+    expect((await request("/auth/choose")).status).toBe(403);
+    expect((await request("/auth/start/" + workspaceLink)).status).toBe(404);
     const accessHeaders = {
       "cf-access-authenticated-user-email": email,
       "x-ftops-staff-email": email,
     };
     expect((await request("/api/me", { headers: accessHeaders })).status).toBe(401);
-    const native = await start("custos");
+    const native = await follow(await post("/auth/sign-in", { email, next: "/tasks" }));
     expect(authorization.origin).toBe(custosIssuer);
-    expect((await finish("team_one", native)).status).toBe(403);
+    expect(authorization.searchParams.get("login_hint")).toBe(email);
+    expect((await finish(workspaceLink, native)).status).toBe(403);
     expect((await finish("custos", native, { state: "wrong" })).status).toBe(403);
     expect(tokenRequests).toBe(0);
-    const signed = await finish("custos", native);
+    const routed = await finish("custos", native);
+    expect(routed.headers.get("location")).toBe("/auth/choose");
+    const chooser = cookies(routed, "__Host-ftops-choose");
+    const names = await (await request("/auth/choose", { headers: chooser })).text();
+    expect(names).toMatch(/Team One.*Team Two/s);
+    expect(names).not.toContain("Private Company");
+    expect((await post("/auth/choose", { workspace: "unrelated" }, chooser)).status).toBe(403);
+    await follow(await post("/auth/choose", { workspace: "team_one" }, chooser));
+    expect(authorization.origin).toBe(workspaceIssuer);
+    const signed = await post("/auth/choose", { workspace: "team_two" }, chooser);
     expect(signed.status).toBe(303);
-    expect(signed.headers.get("location")).toBe("/tasks");
+    expect(signed.headers.get("location")).toBe("/tasks?workspace=team_two");
     const nativeCookie = signed.headers
       .getSetCookie()
       .find((entry) => entry.startsWith("__Host-ftops-session="))!;
     expect(Number(/Max-Age=(\d+)/.exec(nativeCookie)?.[1])).toBeLessThanOrEqual(604740);
     const nativeActor = await (
-      await request("/api/me", { headers: { cookie: nativeCookie.split(";")[0] } })
+      await request("/api/me", { headers: cookies(signed, "__Host-ftops-session") })
     ).json();
-    expect(nativeActor).toMatchObject({
-      email,
-      isSystemAdmin: true,
-      workspaceIds: ["team_one", "team_two"],
-    });
-    const workspace = await start("team_one");
+    expect(nativeActor).toMatchObject({ email, isSystemAdmin: true, workspaceIds: ["team_two"] });
+
+    await db.exec("DELETE FROM workspaces WHERE id='team_two'");
+    const single = await follow(await post("/auth/sign-in", { email, next: "/tasks" }));
+    const workspace = await follow(await finish("custos", single));
     expect(authorization.origin).toBe(workspaceIssuer);
+    expect(authorization.searchParams.get("login_hint")).toBe(email);
+    expect(authorization.searchParams.get("redirect_uri")).toBe(
+      origin + "/auth/callback/" + workspaceLink
+    );
     tokenClaims = { iss: custosIssuer };
-    expect((await finish("team_one", workspace)).status).toBe(403);
+    expect((await finish(workspaceLink, workspace)).status).toBe(403);
     tokenClaims = {};
-    const member = await finish("team_one", workspace);
+    const member = await finish(workspaceLink, workspace);
     expect(member.status).toBe(303);
+    expect(member.headers.get("location")).toBe("/tasks?workspace=team_one");
     const headers = {
       cookie: member.headers
         .getSetCookie()
@@ -193,6 +246,7 @@ it("signs staff in through Custos or a workspace provider and scopes the private
       workspaceIds: ["team_one"],
       workspaceAdminIds: ["team_one"],
     });
+    await db.exec("INSERT INTO workspaces VALUES ('team_two','Team Two')");
     expect((await request("/api/workspaces/team_two", { headers })).status).toBe(403);
     expect((await request("/api/events", { headers })).status).toBe(403);
     expect(

@@ -4,6 +4,7 @@ const origin = "https://ops.from-trees.com";
 const issuer = "https://signin.from-trees.com";
 const week = 604800;
 const flowCookie = "__Host-ftops-login";
+const chooseCookie = "__Host-ftops-choose";
 const sessionCookie = "__Host-ftops-session";
 const now = () => Math.floor(Date.now() / 1000);
 const utf8 = (value: string) => new TextEncoder().encode(value);
@@ -20,20 +21,43 @@ type Provider = {
   clientSecret: string;
   identities: Record<string, string>;
 };
-type WorkspaceProvider = Provider & { label: string };
+type WorkspaceProvider = Provider & { workspaceId: string };
 type AuthConfig = {
   sessionKey: string;
   custos: Pick<Provider, "clientSecret" | "identities">;
   workspaces?: Record<string, WorkspaceProvider>;
 };
-export type StaffIdentity = { email: string; workspaceId?: string };
+export type StaffIdentity = { email: string; workspaceId?: string; native?: boolean };
+type StaffApi = { fetch: typeof fetch };
+type Membership = { id: string; name: string };
+type Discovery = {
+  email: string;
+  subject: string;
+  authTime: number;
+  next: string;
+  native: boolean;
+};
+type OAuthFlow = {
+  state: string;
+  nonce: string;
+  verifier: string;
+  routeId: string;
+  issuer: string;
+  client: string;
+  next: string;
+  workspace: string | null;
+  localEmail?: string;
+};
 
 function config(raw: string): AuthConfig {
   return JSON.parse(raw) as AuthConfig;
 }
 
-function provider(settings: AuthConfig, workspaceId: string) {
-  if (workspaceId === "") {
+function provider(
+  settings: AuthConfig,
+  routeId: string
+): (Provider & { workspaceId?: string }) | undefined {
+  if (routeId === "custos") {
     return {
       ...settings.custos,
       issuer,
@@ -43,7 +67,9 @@ function provider(settings: AuthConfig, workspaceId: string) {
       jwksUri: issuer + "/jwks",
     };
   }
-  return own(settings.workspaces ?? {}, workspaceId);
+  if (!/^[A-Za-z0-9_-]{43}$/.test(routeId)) return undefined;
+  const workspace = own(settings.workspaces ?? {}, routeId);
+  return workspace?.workspaceId ? workspace : undefined;
 }
 
 function https(value: string) {
@@ -111,12 +137,24 @@ export async function staffIdentity(request: Request, raw: string): Promise<Staf
   try {
     const settings = config(raw);
     const session = await open(request, settings, sessionCookie);
-    if (!session || typeof session.workspace !== "string" || !session.sub) return null;
-    const rp = provider(settings, session.workspace);
-    if (!rp || rp.issuer !== session.iss || rp.clientId !== session.client) return null;
+    if (
+      !session ||
+      typeof session.routeId !== "string" ||
+      typeof session.workspace !== "string" ||
+      !session.sub
+    )
+      return null;
+    const rp = provider(settings, session.routeId);
+    if (
+      !rp ||
+      rp.issuer !== session.iss ||
+      rp.clientId !== session.client ||
+      routeForWorkspace(settings, session.workspace) !== session.routeId
+    )
+      return null;
     const email = mapping(rp, session.sub);
     return email && email === session.localEmail
-      ? { email, workspaceId: session.workspace || undefined }
+      ? { email, workspaceId: session.workspace, native: session.routeId === "custos" }
       : null;
   } catch {
     return null;
@@ -142,9 +180,9 @@ function escape(value: string) {
   });
 }
 
-function page(title: string, content: string, status = 200) {
+function page(title: string, content: string, status = 200, head = "") {
   return new Response(
-    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · FTOPS</title><main><h1>${title}</h1>${content}</main></html>`,
+    `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>${title} · FTOPS</title>${head}<main><h1>${title}</h1>${content}</main></html>`,
     {
       status,
       headers: {
@@ -172,166 +210,329 @@ function returnPath(value: string | null) {
     : "/";
 }
 
-function callback(workspace: string) {
-  return `${origin}/auth/callback/${workspace || "custos"}`;
+function callback(routeId: string) {
+  return `${origin}/auth/callback/${routeId}`;
 }
 
-export async function signIn(request: Request, raw: string) {
+function routeForWorkspace(settings: AuthConfig, id: string) {
+  const configured = Object.entries(settings.workspaces ?? {}).filter(
+    ([, item]) => item.workspaceId === id
+  );
+  if (configured.length === 0) return "custos";
+  const [route] = configured[0];
+  if (configured.length !== 1 || route === "custos" || !provider(settings, route)) throw Error();
+  return route;
+}
+
+function mailbox(value: unknown): value is string {
+  return (
+    typeof value === "string" && value.length <= 254 && /^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(value)
+  );
+}
+
+async function memberships(api: StaffApi | undefined, email: string) {
+  const response = await api?.fetch(
+    new Request("http://internal/auth/memberships", {
+      headers: { "x-ftops-staff-email": email },
+    })
+  );
+  if (!response?.ok) throw Error();
+  return (await response.json()) as Membership[];
+}
+
+function allowedMemberships(settings: AuthConfig, routing: Discovery, api?: StaffApi) {
+  return memberships(api, routing.email).then((rows) =>
+    rows.filter((row) => routing.native || routeForWorkspace(settings, row.id) !== "custos")
+  );
+}
+
+function signInPage(next: string, status = 200) {
+  return page(
+    "Sign in to FTOPS",
+    `<form method="post" action="/auth/sign-in"><input type="hidden" name="next" value="${escape(next)}"><label>Email address <input name="email" type="email" autocomplete="email" required></label> <button>Continue</button></form>`,
+    status
+  );
+}
+
+async function begin(
+  settings: AuthConfig,
+  routeId: string,
+  email: string,
+  next: string,
+  localEmail?: string,
+  fromForm = false
+) {
+  const rp = provider(settings, routeId);
+  if (!rp?.clientId || !rp.clientSecret) throw Error();
+  https(rp.issuer);
+  const state = random(),
+    nonce = random(),
+    verifier = random();
+  const challenge = base64url.encode(
+    new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(verifier)))
+  );
+  const authorization = https(rp.authorizationEndpoint);
+  const params = new URLSearchParams({
+    client_id: rp.clientId,
+    redirect_uri: callback(routeId),
+    response_type: "code",
+    scope: "openid email",
+    state,
+    nonce,
+    code_challenge: challenge,
+    code_challenge_method: "S256",
+    max_age: String(week),
+    login_hint: email,
+    ...(routeId === "custos" ? { prompt: "login" } : {}),
+  });
+  params.forEach((value, name) => authorization.searchParams.set(name, value));
+  const flow: OAuthFlow = {
+    state,
+    nonce,
+    verifier,
+    routeId,
+    issuer: rp.issuer,
+    client: rp.clientId,
+    workspace: rp.workspaceId ?? null,
+    next,
+    localEmail,
+  };
+  const login = await seal(settings, flowCookie, flow, now() + 600);
+  const clearedChoice = setCookie(chooseCookie, "", 0);
+  if (!fromForm) return redirect(authorization.href, login, clearedChoice);
+  // Navigate from a new document so form-action 'self' still protects the form in Chromium.
+  const target = escape(authorization.href);
+  const response = page(
+    "Continue signing in",
+    `<a href="${target}">Continue</a>`,
+    200,
+    `<meta http-equiv="refresh" content="0;url=${target}">`
+  );
+  response.headers.set("Referrer-Policy", "no-referrer");
+  response.headers.append("Set-Cookie", login);
+  response.headers.append("Set-Cookie", clearedChoice);
+  return response;
+}
+
+async function finish(settings: AuthConfig, flow: OAuthFlow, args: URLSearchParams) {
+  const rp = provider(settings, flow.routeId);
+  const code = args.get("code");
+  if (
+    !rp ||
+    flow.issuer !== rp.issuer ||
+    flow.client !== rp.clientId ||
+    flow.workspace !== (rp.workspaceId ?? null) ||
+    args.has("error") ||
+    !code ||
+    code.length > 2048 ||
+    args.get("state") !== flow.state ||
+    ["code", "state"].some((name) => args.getAll(name).length !== 1) ||
+    args.getAll("iss").length > 1 ||
+    (args.has("iss") ? args.get("iss") !== rp.issuer : flow.routeId === "custos")
+  )
+    throw Error();
+  const result = await fetch(https(rp.tokenEndpoint), {
+    method: "POST",
+    redirect: "manual",
+    signal: AbortSignal.timeout(5000),
+    headers: {
+      Authorization:
+        "Basic " +
+        btoa(encodeURIComponent(rp.clientId) + ":" + encodeURIComponent(rp.clientSecret)),
+    },
+    body: new URLSearchParams({
+      grant_type: "authorization_code",
+      code,
+      redirect_uri: callback(flow.routeId),
+      code_verifier: flow.verifier,
+    }),
+  });
+  if (!result.ok) throw Error();
+  const { id_token } = (await result.json()) as { id_token?: string };
+  if (!id_token || id_token.length > 8192) throw Error();
+  const keys = createRemoteJWKSet(https(rp.jwksUri), { timeoutDuration: 5000 });
+  const { payload } = await jwtVerify(id_token, keys, {
+    issuer: rp.issuer,
+    audience: rp.clientId,
+    algorithms: ["RS256"],
+    maxTokenAge: 300,
+    requiredClaims: ["sub", "iat", "exp", "nonce", "email", "email_verified", "auth_time"],
+  });
+  const authTime = payload.auth_time;
+  if (
+    !payload.sub ||
+    payload.aud !== rp.clientId ||
+    payload.nonce !== flow.nonce ||
+    !mailbox(payload.email) ||
+    payload.email_verified !== true ||
+    typeof authTime !== "number" ||
+    !Number.isSafeInteger(authTime) ||
+    authTime > now() ||
+    authTime + week <= now()
+  )
+    throw Error();
+  return {
+    subject: payload.sub,
+    email: payload.email,
+    localEmail: mapping(rp, payload.sub),
+    authTime,
+  };
+}
+
+async function complete(
+  settings: AuthConfig,
+  routeId: string,
+  workspace: string,
+  subject: string,
+  localEmail: string,
+  authTime: number,
+  next: string
+) {
+  const rp = provider(settings, routeId);
+  if (
+    !rp ||
+    routeForWorkspace(settings, workspace) !== routeId ||
+    mapping(rp, subject) !== localEmail ||
+    authTime + week <= now()
+  )
+    throw Error();
+  const session = await seal(
+    settings,
+    sessionCookie,
+    {
+      sub: subject,
+      iss: rp.issuer,
+      client: rp.clientId,
+      routeId,
+      workspace,
+      localEmail,
+    },
+    authTime + week
+  );
+  const destination = new URL(returnPath(next), origin);
+  destination.searchParams.set("workspace", workspace);
+  return redirect(
+    destination.pathname + destination.search,
+    session,
+    setCookie(flowCookie, "", 0),
+    setCookie(chooseCookie, "", 0)
+  );
+}
+
+async function select(
+  settings: AuthConfig,
+  routing: Discovery,
+  workspace: Membership,
+  fromForm = false
+) {
+  const routeId = routeForWorkspace(settings, workspace.id);
+  if (routeId === "custos") {
+    if (!routing.native) throw Error();
+    return await complete(
+      settings,
+      routeId,
+      workspace.id,
+      routing.subject,
+      routing.email,
+      routing.authTime,
+      routing.next
+    );
+  }
+  return await begin(settings, routeId, routing.email, routing.next, routing.email, fromForm);
+}
+
+export async function signIn(request: Request, raw: string, api?: StaffApi) {
   const url = new URL(request.url);
   const path = url.pathname;
   try {
     const settings = config(raw);
-    if (path === "/auth/sign-out") {
-      if (request.method === "POST" && request.headers.get("origin") === origin) {
-        return redirect(
-          "/auth/signed-out",
-          setCookie(sessionCookie, "", 0),
-          setCookie(flowCookie, "", 0)
-        );
-      }
-      if (request.method === "GET")
-        return page("Sign out of FTOPS", '<form method="post"><button>Sign out</button></form>');
-      return page("Sign-out denied", '<a href="/">Return to FTOPS</a>', 403);
+    if (request.method === "POST" && request.headers.get("origin") !== origin) {
+      return page("Request denied", '<a href="/auth/sign-in">Return to sign-in</a>', 403);
     }
-    if (request.method !== "GET") return new Response(null, { status: 405 });
-    if (path === "/auth/signed-out")
-      return page("Signed out of FTOPS", '<a href="/auth/sign-in?fresh=1">Sign in</a>');
+    if (path === "/auth/sign-out" && request.method === "POST") {
+      return redirect(
+        "/auth/signed-out",
+        setCookie(sessionCookie, "", 0),
+        setCookie(flowCookie, "", 0),
+        setCookie(chooseCookie, "", 0)
+      );
+    }
+    if (path === "/auth/sign-out" && request.method === "GET") {
+      return page("Sign out of FTOPS", '<form method="post"><button>Sign out</button></form>');
+    }
+    if (path === "/auth/signed-out" && request.method === "GET") {
+      return page("Signed out of FTOPS", '<a href="/auth/sign-in">Sign in</a>');
+    }
     if (path === "/auth/sign-in") {
-      const query = new URLSearchParams({ next: returnPath(url.searchParams.get("next")) });
-      if (url.searchParams.get("fresh") === "1") query.set("fresh", "1");
-      const options = Object.entries(settings.workspaces ?? {}).map(
-        ([id, item]) =>
-          `<li><a href="/auth/start/${encodeURIComponent(id)}?${escape(String(query))}">${escape(item.label)}</a></li>`
-      );
-      return page(
-        "Sign in to FTOPS",
-        `<ul><li><a href="/auth/start/custos?${escape(String(query))}">Sign in with Custos</a></li>${options.join("")}</ul>`
-      );
+      if (request.method === "GET") return signInPage(returnPath(url.searchParams.get("next")));
+      if (request.method !== "POST") return new Response(null, { status: 405 });
+      const body = await request.formData();
+      const email = body.get("email")?.toString().trim();
+      const next = returnPath(body.get("next")?.toString() ?? null);
+      if (!mailbox(email)) return signInPage(next, 400);
+      return await begin(settings, "custos", email, next, undefined, true);
     }
-    const match = /^\/auth\/(start|callback)\/([A-Za-z0-9_-]{1,128})$/.exec(path);
+    if (path === "/auth/choose") {
+      const routing = (await open(request, settings, chooseCookie)) as Discovery | null;
+      if (!routing || !mailbox(routing.email)) throw Error();
+      const options = await allowedMemberships(settings, routing, api);
+      if (request.method === "POST") {
+        const workspaceId = (await request.formData()).get("workspace");
+        const member = options.find((workspace) => workspace.id === workspaceId);
+        if (!member) throw Error();
+        return await select(settings, routing, member, true);
+      }
+      if (request.method !== "GET") return new Response(null, { status: 405 });
+      if (!options.length) throw Error();
+      if (options.length === 1) return await select(settings, routing, options[0]);
+      const buttons = options
+        .map(
+          (workspace) =>
+            `<li><button name="workspace" value="${escape(workspace.id)}">${escape(workspace.name)}</button></li>`
+        )
+        .join("");
+      return page("Choose a workspace", `<form method="post"><ul>${buttons}</ul></form>`);
+    }
+    const match = /^\/auth\/callback\/(custos|[A-Za-z0-9_-]{43})$/.exec(path);
     if (!match) return new Response(null, { status: 404 });
-    const [, step, id] = match;
-    const workspace = id === "custos" ? "" : id;
-    const rp = provider(settings, workspace);
-    if (!rp || !rp.clientId || !rp.clientSecret) throw Error();
-    https(rp.issuer);
-    const redirectUri = callback(workspace);
-    if (step === "start") {
-      const state = random(),
-        nonce = random(),
-        verifier = random();
-      const challenge = base64url.encode(
-        new Uint8Array(await crypto.subtle.digest("SHA-256", utf8(verifier)))
-      );
-      const authorization = https(rp.authorizationEndpoint);
-      const params = new URLSearchParams({
-        client_id: rp.clientId,
-        redirect_uri: redirectUri,
-        response_type: "code",
-        scope: "openid email",
-        state,
-        nonce,
-        code_challenge: challenge,
-        code_challenge_method: "S256",
-        max_age: String(week),
-        ...(url.searchParams.get("fresh") === "1" ? { prompt: "login" } : {}),
-      });
-      params.forEach((value, name) => authorization.searchParams.set(name, value));
-      const login = await seal(
+    if (request.method !== "GET") return new Response(null, { status: 405 });
+    const flow = (await open(request, settings, flowCookie)) as OAuthFlow | null;
+    if (!flow || flow.routeId !== match[1]) throw Error();
+    const identity = await finish(settings, flow, url.searchParams);
+    if (flow.routeId !== "custos") {
+      if (!flow.workspace || !identity.localEmail || identity.localEmail !== flow.localEmail)
+        throw Error();
+      if (!(await memberships(api, identity.localEmail)).some((row) => row.id === flow.workspace))
+        throw Error();
+      return await complete(
         settings,
-        flowCookie,
-        {
-          state,
-          nonce,
-          verifier,
-          workspace,
-          issuer: rp.issuer,
-          client: rp.clientId,
-          next: returnPath(url.searchParams.get("next")),
-        },
-        now() + 600
+        flow.routeId,
+        flow.workspace,
+        identity.subject,
+        identity.localEmail,
+        identity.authTime,
+        flow.next
       );
-      return redirect(authorization.href, login);
     }
-
-    const flow = await open(request, settings, flowCookie);
-    const args = url.searchParams;
-    const code = args.get("code");
-    if (
-      !flow ||
-      flow.workspace !== workspace ||
-      flow.issuer !== rp.issuer ||
-      flow.client !== rp.clientId ||
-      args.has("error") ||
-      !code ||
-      code.length > 2048 ||
-      args.get("state") !== flow.state ||
-      ["code", "state"].some((name) => args.getAll(name).length !== 1) ||
-      args.getAll("iss").length > 1 ||
-      (args.has("iss") ? args.get("iss") !== rp.issuer : !workspace) ||
-      typeof flow.verifier !== "string" ||
-      typeof flow.next !== "string"
-    )
-      throw Error();
-    const result = await fetch(https(rp.tokenEndpoint), {
-      method: "POST",
-      redirect: "manual",
-      signal: AbortSignal.timeout(5000),
-      headers: {
-        Authorization:
-          "Basic " +
-          btoa(encodeURIComponent(rp.clientId) + ":" + encodeURIComponent(rp.clientSecret)),
-      },
-      body: new URLSearchParams({
-        grant_type: "authorization_code",
-        code,
-        redirect_uri: redirectUri,
-        code_verifier: flow.verifier,
-      }),
-    });
-    if (!result.ok) throw Error();
-    const { id_token } = (await result.json()) as { id_token?: string };
-    if (!id_token || id_token.length > 8192) throw Error();
-    const keys = createRemoteJWKSet(https(rp.jwksUri), { timeoutDuration: 5000 });
-    const { payload } = await jwtVerify(id_token, keys, {
-      issuer: rp.issuer,
-      audience: rp.clientId,
-      algorithms: ["RS256"],
-      maxTokenAge: 300,
-      requiredClaims: ["sub", "iat", "exp", "nonce", "email", "email_verified", "auth_time"],
-    });
-    const authTime = payload.auth_time;
-    if (
-      !payload.sub ||
-      payload.aud !== rp.clientId ||
-      payload.nonce !== flow.nonce ||
-      typeof payload.email !== "string" ||
-      !payload.email ||
-      payload.email_verified !== true ||
-      typeof authTime !== "number" ||
-      !Number.isSafeInteger(authTime) ||
-      authTime > now() ||
-      authTime + week <= now()
-    )
-      throw Error();
-    const localEmail = mapping(rp, payload.sub);
-    if (!localEmail) throw Error();
-    const session = await seal(
-      settings,
-      sessionCookie,
-      {
-        sub: payload.sub,
-        iss: rp.issuer,
-        client: rp.clientId,
-        workspace,
-        localEmail,
-      },
-      authTime + week
+    const routing = {
+      email: identity.localEmail ?? identity.email,
+      subject: identity.subject,
+      native: Boolean(identity.localEmail),
+      authTime: identity.authTime,
+      next: flow.next,
+    };
+    const options = await allowedMemberships(settings, routing, api);
+    if (!options.length) throw Error();
+    if (options.length === 1) return await select(settings, routing, options[0]);
+    return redirect(
+      "/auth/choose",
+      await seal(settings, chooseCookie, routing, now() + 600),
+      setCookie(flowCookie, "", 0)
     );
-    return redirect(returnPath(flow.next), session, setCookie(flowCookie, "", 0));
   } catch {
     const denied = page("Sign-in denied", '<a href="/auth/sign-in">Try again</a>', 403);
     denied.headers.append("Set-Cookie", setCookie(flowCookie, "", 0));
+    denied.headers.append("Set-Cookie", setCookie(chooseCookie, "", 0));
     return denied;
   }
 }

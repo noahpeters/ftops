@@ -51,17 +51,36 @@ async function checkStaged() {
   assert.equal(target.searchParams.get("iss"), issuer);
   assert.equal(target.searchParams.get("state"), params.get("state"));
   assert.equal(target.searchParams.get("error"), "login_required");
+  params.set("prompt", "login");
+  params.set("login_hint", "ftops-preflight@example.test");
+  const hinted = await request(issuer + "/authorize?" + params);
+  assert.equal(hinted.status, 200);
+  assert.match(
+    await hinted.text(),
+    /value="ftops-preflight@example\.test"/,
+    "Release Custos email prefill support before deploying FTOPS",
+  );
 }
 
 async function checkPublic() {
   const login = await request(ui + "/");
   assert.equal(login.status, 303);
   assert.ok(login.headers.get("location")?.startsWith("/auth/sign-in?"));
-  const auth = await request(ui + "/auth/start/custos");
-  assert.equal(auth.status, 303);
-  const authorize = new URL(auth.headers.get("location"));
+  const auth = await request(ui + "/auth/sign-in", {
+    method: "POST",
+    headers: { Origin: ui },
+    body: new URLSearchParams({ email: "ftops-preflight@example.test" }),
+  });
+  assert.equal(auth.status, 200);
+  const handoff = /<a href="([^"]+)">Continue<\/a>/.exec(await auth.text());
+  assert.ok(handoff);
+  const authorize = new URL(handoff[1].replaceAll("&amp;", "&"));
   assert.equal(authorize.origin + authorize.pathname, issuer + "/authorize");
   assert.equal(authorize.searchParams.get("client_id"), "ftops-web");
+  assert.equal(
+    authorize.searchParams.get("login_hint"),
+    "ftops-preflight@example.test",
+  );
   assert.equal((await request(ui + "/api/me")).status, 401);
   assert.equal((await request(ui + "/legal/privacy")).status, 200);
 }

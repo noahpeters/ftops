@@ -39,7 +39,7 @@ export function createWorker(build: ServerBuild) {
           if (url.origin !== "https://ops.from-trees.com")
             return noStore(new Response(null, { status: 404 }));
           if (url.pathname.startsWith("/auth/"))
-            return noStore(await signIn(request, env.FTOPS_AUTH));
+            return noStore(await signIn(request, env.FTOPS_AUTH, env.STAFF_API));
           if (!legal) {
             const identity = await staffIdentity(request, env.FTOPS_AUTH);
             if (!identity) {
