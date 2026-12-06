@@ -99,6 +99,7 @@ const ALLOWLIST: AllowlistEntry[] = [
   { methods: new Set(["DELETE"]), pattern: /^\/task-files\/[^/]+$/ },
   { methods: new Set(["GET", "POST"]), pattern: /^\/workspaces$/ },
   { methods: new Set(["GET", "PATCH", "DELETE"]), pattern: /^\/workspaces\/[^/]+$/ },
+  { methods: new Set(["GET", "PUT"]), pattern: /^\/workspaces\/[^/]+\/staff-sign-in$/ },
   { methods: new Set(["GET"]), pattern: /^\/workspaces\/[^/]+\/users$/ },
   { methods: new Set(["POST"]), pattern: /^\/workspaces\/[^/]+\/users$/ },
   { methods: new Set(["PATCH", "DELETE"]), pattern: /^\/workspaces\/[^/]+\/users\/[^/]+$/ },

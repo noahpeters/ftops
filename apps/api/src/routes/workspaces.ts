@@ -2,6 +2,7 @@ import { badRequest, forbidden, json, methodNotAllowed, notFound } from "../lib/
 import type { Env } from "../lib/types";
 import { nowISO } from "../lib/utils";
 import { canAccessWorkspace, canAdminWorkspace, requireActor } from "../lib/access";
+import { staffSignInSettings } from "../lib/workspaceStaffSignIn";
 import { sendDailySummaryForUser } from "../services/dailySummary";
 
 const SLUG_REGEX = /^[a-z0-9-]{3,40}$/;
@@ -92,6 +93,11 @@ export async function handleWorkspaces(
   }
 
   if (!canAccessWorkspace(actor, segments[0])) return forbidden("forbidden");
+  if (segments.length === 2 && segments[1] === "staff-sign-in") {
+    const workspace = segments[0];
+    if (!canAdminWorkspace(actor, workspace)) return forbidden("forbidden");
+    return await staffSignInSettings(env, workspace, request);
+  }
 
   if (segments.length === 1 && request.method === "GET") {
     const workspace = await env.DB.prepare(

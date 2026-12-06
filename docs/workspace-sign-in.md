@@ -1,41 +1,22 @@
 # FTOPS staff sign-in
 
-Staff enter their email on the public FTOPS sign-in page. Custos prefills that address and verifies it with an emailed code. FTOPS then reads memberships for the verified identity. One eligible workspace goes directly to sign-in. Two or more appear in a chooser that shows only those memberships. An address with no eligible memberships receives a generic sign-in denial.
+Workspace admins manage staff authentication in **Users → Staff sign-in** for the selected workspace. Choose Custos, a custom OIDC provider, or Disabled. Staff retain the roles on their existing workspace memberships. Sessions are scoped to that workspace and expire within seven days of authentication. A workspace login grants workspace administration when their membership permits it.
 
-Workspaces without a configured provider use Custos. On first sign-in, FTOPS links the verified Custos subject to the existing staff account with the matching email. This creates no memberships or permissions. The link survives a Custos primary-email change and is removed when the last matching staff membership is removed. Optional explicit mappings reserve existing account links when the two email addresses differ. For other workspaces, FTOPS forwards the account email as an OpenID Connect `login_hint` to the configured provider. Choose a provider that honors `login_hint` to avoid a second email entry. FTOPS checks that the returned subject maps to the same FTOPS account selected during discovery.
+## Custom OIDC provider
 
-Both flows use OAuth authorization code with S256 PKCE. The FTOPS session expires seven days after provider authentication. A workspace-provider session stays in the selected workspace and cannot use system administration. A native Custos session targets the selected workspace and preserves explicitly assigned system administrator access. Removing a mapping or local workspace membership cuts off access.
+1. Create a confidential web application in the identity provider. Copy the **Callback URL** from FTOPS into its registration.
+2. Enter the provider’s exact HTTPS issuer URL, client ID, and client secret. The provider needs OIDC discovery, authorization code flow with PKCE S256, client-secret Basic or POST authentication, and signed ID tokens that include an authentication time.
+3. If the provider does not assert a verified staff email, add a subject mapping for each affected member. Enter one trusted provider subject and the existing FTOPS staff email per line.
+4. Save and share the **Workspace sign-in link**. On that link, FTOPS passes the entered email to the selected provider as a login hint. Staff can use the custom workspace link with their company provider alone. Updating the configuration expires existing sign-in sessions for that workspace.
 
-## Enroll the UI Worker
+The main app sign-in uses Custos email verification to discover eligible memberships privately. One eligible workspace opens directly. When there are several, the chooser shows only that user’s eligible memberships. Custom providers can use the workspace link to go straight to their own provider.
 
-1. Release Custos email prefill support, then register the confidential client `ftops-web` in Custos for the exact redirect `https://ops.from-trees.com/auth/callback/custos`. Allow identity scopes `openid email` and place the digest of its private secret in the protected Custos registry.
-2. Stage the following JSON as the `FTOPS_AUTH` secret on the **ftops-ui** Worker through Wrangler. Use a fresh, random 32-byte base64url session key and independent client secrets. Optional Custos mapping values are the exact emails in FTOPS’s existing users table. Existing staff whose verified Custos email matches their FTOPS email enroll on first sign-in. Only map external provider subjects verified by the configured issuer. Keep the complete configuration out of GitHub.
-3. For each workspace that uses a separate provider, generate a distinct random 32-byte base64url route ID (for example, `openssl rand -base64 32 | tr "+/" "-_" | tr -d "=\n"`). Use it as the configuration key and register the exact callback `https://ops.from-trees.com/auth/callback/<route-id>`. Set `workspaceId` to the existing FTOPS workspace ID. The provider must sign ID tokens using RS256, support S256 PKCE and HTTP Basic at the token endpoint, and issue `email_verified` and `auth_time` claims. Deploy only HTTPS issuer and endpoint URLs approved for that workspace.
+A matching, verified Custos email can enroll an existing staff member on their first sign-in. This creates a subject link for the existing staff account. A later Custos email change preserves the link, and removing the last matching staff membership removes it.
 
-```json
-{
-  "sessionKey": "<base64url session key>",
-  "custos": {
-    "clientSecret": "<FTOPS client secret>",
-    "identities": { "<Custos subject>": "staff@example.com" }
-  },
-  "workspaces": {
-    "<route-id>": {
-      "workspaceId": "<FTOPS workspace ID>",
-      "issuer": "https://login.example.com",
-      "authorizationEndpoint": "https://login.example.com/authorize",
-      "tokenEndpoint": "https://login.example.com/token",
-      "jwksUri": "https://login.example.com/jwks",
-      "clientId": "<workspace client ID>",
-      "clientSecret": "<workspace client secret>",
-      "identities": { "<provider subject>": "staff@example.com" }
-    }
-  }
-}
-```
+## Service configuration
 
-## Production cutover
+Provide a random, 32-byte base64url `WORKSPACE_OIDC_ENCRYPTION_KEY` as a protected secret on **ftops-api**. FTOPS encrypts workspace client secrets before saving them. The settings API never returns those secrets. Back up the encryption key through the deployment secret store before using the custom provider option.
 
-The release checks the registered native Custos callback and verifies that the UI Worker has the protected configuration before deploying it. The production Worker fails closed if the binding is absent. Confirm which staff can enroll with their existing email, and configure explicit links for addresses that differ, before removing the legacy gate. Set GitHub configuration variables `FTOPS_CUSTOS_CUTOVER=true` and `FTOPS_LEGACY_ACCESS_ID` to the exact existing **ftops-ui** Access application ID for the cutover release. The reviewed workflow validates and deploys the Workers, then runs an isolated Terraform plan to remove only that app. It verifies the public login, anonymous API denial, and legal page. Clear the one-time cutover flag after success.
+The existing `FTOPS_AUTH` secret on **ftops-ui** contains the session key and native Custos client configuration for `ftops-web`. Custos uses the exact callback `https://ops.from-trees.com/auth/callback/custos` and the scopes `openid email`. Existing external providers configured through `FTOPS_AUTH.workspaces` can migrate through the workspace settings. Register the shown callback and supply the client secret when saving.
 
-After release, verify a mapped Custos account still has its existing role. Test each configured workspace provider with a mapped user and check that the session cannot access a second workspace or system administration.
+The migration preserves the existing native Custos rollout when there is exactly one staffed workspace. To enable sign-in on another workspace, its administrator must configure a provider.

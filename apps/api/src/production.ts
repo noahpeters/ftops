@@ -5,6 +5,7 @@ import { handleH2WebsiteIntake } from "./routes/websiteIntake";
 
 import worker from "./index";
 import { handleCustosStaffLink } from "./lib/custosStaffLinks";
+import { staffProviderForWorkspace } from "./lib/workspaceStaffSignIn";
 import { staffIdentity } from "./lib/staffIdentity";
 
 export default worker;
@@ -13,6 +14,13 @@ export class StaffApi extends WorkerEntrypoint<Env> {
   async fetch(request: Request) {
     const path = new URL(request.url).pathname;
     if (path === "/auth/custos-link") return await handleCustosStaffLink(request, this.env);
+    if (request.method === "GET" && path === "/auth/workspace-provider") {
+      const workspace = new URL(request.url).searchParams.get("workspace");
+      if (!workspace) return new Response(null, { status: 400 });
+      return Response.json(await staffProviderForWorkspace(this.env, workspace), {
+        headers: { "Cache-Control": "no-store" },
+      });
+    }
     const email = request.headers.get("x-ftops-staff-email");
     const workspaceId = request.headers.get("x-ftops-staff-workspace") ?? undefined;
     if (!email || !/^[^@\s,]+@[^@\s,]+$/.test(email)) return new Response(null, { status: 401 });

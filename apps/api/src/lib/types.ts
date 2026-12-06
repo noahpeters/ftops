@@ -19,6 +19,7 @@ export type Env = {
   R2_SECRET_ACCESS_KEY?: string;
   ALLOW_R2_FALLBACK_UPLOADS?: string;
   INTEGRATIONS_MASTER_KEY?: string;
+  WORKSPACE_OIDC_ENCRYPTION_KEY?: string;
   INTEGRATIONS_KEY_ID?: string;
   QBO_CLIENT_ID?: string;
   QBO_CLIENT_SECRET?: string;
