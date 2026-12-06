@@ -41,7 +41,7 @@ export function createWorker(build: ServerBuild) {
           if (url.pathname.startsWith("/auth/"))
             return noStore(await signIn(request, env.FTOPS_AUTH, env.STAFF_API));
           if (!legal) {
-            const identity = await staffIdentity(request, env.FTOPS_AUTH);
+            const identity = await staffIdentity(request, env.FTOPS_AUTH, env.STAFF_API);
             if (!identity) {
               if (isApi) return noStore(Response.json({ error: "unauthorized" }, { status: 401 }));
               return noStore(

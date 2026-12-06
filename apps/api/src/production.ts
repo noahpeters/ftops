@@ -4,16 +4,19 @@ import type { Env } from "./lib/types";
 import { handleH2WebsiteIntake } from "./routes/websiteIntake";
 
 import worker from "./index";
+import { handleCustosStaffLink } from "./lib/custosStaffLinks";
 import { staffIdentity } from "./lib/staffIdentity";
 
 export default worker;
 
 export class StaffApi extends WorkerEntrypoint<Env> {
   async fetch(request: Request) {
+    const path = new URL(request.url).pathname;
+    if (path === "/auth/custos-link") return await handleCustosStaffLink(request, this.env);
     const email = request.headers.get("x-ftops-staff-email");
     const workspaceId = request.headers.get("x-ftops-staff-workspace") ?? undefined;
     if (!email || !/^[^@\s,]+@[^@\s,]+$/.test(email)) return new Response(null, { status: 401 });
-    if (request.method === "GET" && new URL(request.url).pathname === "/auth/memberships") {
+    if (request.method === "GET" && path === "/auth/memberships") {
       const memberships = await this.env.DB.prepare(
         `SELECT workspaces.id, workspaces.name
          FROM workspaces WHERE EXISTS (

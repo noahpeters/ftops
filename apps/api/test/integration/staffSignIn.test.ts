@@ -118,6 +118,11 @@ it("signs staff in through Custos or a workspace provider and scopes the private
     await db.exec(
       "CREATE TABLE users (workspace_id TEXT,email TEXT,workspace_admin INTEGER,system_admin INTEGER);"
     );
+    const enrollmentMigration = readFileSync("migrations/0048_custos_staff_links.sql", "utf8");
+    for (const statement of enrollmentMigration.match(/\s*CREATE TRIGGER\b[\s\S]*?END;|[^;]+;/g) ??
+      []) {
+      await db.prepare(statement.trim()).run();
+    }
     await db
       .prepare("INSERT INTO users VALUES ('team_one', ?, 1, 1), ('team_two', ?, 0, 0)")
       .bind(email, email)
@@ -270,6 +275,41 @@ it("signs staff in through Custos or a workspace provider and scopes the private
         .getSetCookie()
         .some((entry) => entry.startsWith("__Host-ftops-session=;") && entry.endsWith("Max-Age=0"))
     ).toBe(true);
+
+    const employee = "operator@example.com";
+    await db.prepare("INSERT INTO users VALUES ('team_two', ?, 1, 0)").bind(employee).run();
+    async function nativeLogin(sub: string, verified: string, emailVerified = true) {
+      tokenClaims = { sub, email: verified, email_verified: emailVerified };
+      const flow = await follow(await post("/auth/sign-in", { email: verified, next: "/tasks" }));
+      return finish("custos", flow);
+    }
+    expect((await nativeLogin("outsider", "outsider@example.com")).status).toBe(403);
+    expect((await nativeLogin("rejected", employee, false)).status).toBe(403);
+    expect((await nativeLogin("reserved", email)).status).toBe(403);
+    const enrollment = await nativeLogin("known-staff-subject", employee);
+    expect(enrollment.status).toBe(303);
+    expect(enrollment.headers.get("location")).toBe("/tasks?workspace=team_two");
+    expect((await nativeLogin("another-subject", employee)).status).toBe(403);
+    const renamed = await nativeLogin("known-staff-subject", "another-primary@example.com");
+    expect(renamed.status).toBe(303);
+    const staffHeaders = cookies(renamed, "__Host-ftops-session");
+    const enrolled = await (await request("/api/me", { headers: staffHeaders })).json();
+    expect(enrolled).toMatchObject({
+      email: employee,
+      isSystemAdmin: false,
+      workspaceIds: ["team_two"],
+      workspaceAdminIds: ["team_two"],
+    });
+    await db.prepare("DELETE FROM users WHERE email = ?").bind(employee).run();
+    expect((await request("/api/me", { headers: staffHeaders })).status).toBe(401);
+    expect(
+      await db
+        .prepare("SELECT email FROM custos_staff_links WHERE subject = 'known-staff-subject'")
+        .first()
+    ).toBeNull();
+    // A later membership with the same email cannot revive the old browser session.
+    await db.prepare("INSERT INTO users VALUES ('team_two', ?, 0, 0)").bind(employee).run();
+    expect((await request("/api/me", { headers: staffHeaders })).status).toBe(401);
   } finally {
     await mf.dispose();
   }
