@@ -22,6 +22,8 @@ jobs:
         run: npm ci --workspaces
       - name: Verify
         run: npm run verify
+      - name: Verify exact Access retirement checks
+        run: node --test infra/cloudflare/retire-ftops-access/retire.test.mjs
 
   terraform-plan:
     runs-on: ubuntu-latest
