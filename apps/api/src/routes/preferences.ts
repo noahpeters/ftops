@@ -1,6 +1,7 @@
 import { badRequest, json, methodNotAllowed, notFound } from "../lib/http";
 import type { Env } from "../lib/types";
 import { nowISO } from "../lib/utils";
+import { staffIdentity } from "../lib/staffIdentity";
 import { requireActor } from "../lib/access";
 
 const CUSTOMER_STATUSES = ["lead", "active", "completed", "archived"];
@@ -17,13 +18,15 @@ export async function handlePreferences(
   const actorResult = await requireActor(env, request);
   if (!actorResult.ok) return actorResult.response;
   const { actor } = actorResult;
+  const workspace = staffIdentity.get(request)?.workspaceId;
+  const preferenceOwner = workspace ? JSON.stringify([workspace, actor.email]) : actor.email;
 
   if (segments.length === 0) {
     if (request.method !== "GET") return methodNotAllowed(["GET"]);
     const result = await env.DB.prepare(
       `SELECT preference_key, value_json FROM user_preferences WHERE user_email=?`
     )
-      .bind(actor.email)
+      .bind(preferenceOwner)
       .all<{ preference_key: string; value_json: string }>();
     const preferences: Record<string, unknown> = {};
     for (const row of result.results ?? []) {
@@ -48,7 +51,7 @@ export async function handlePreferences(
      VALUES (?,?,?,?,?)
      ON CONFLICT(user_email,preference_key) DO UPDATE SET value_json=excluded.value_json,updated_at=excluded.updated_at`
   )
-    .bind(actor.email, key, JSON.stringify(value.value), now, now)
+    .bind(preferenceOwner, key, JSON.stringify(value.value), now, now)
     .run();
   return json({ key, value: value.value });
 }

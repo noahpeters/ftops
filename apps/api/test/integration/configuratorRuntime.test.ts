@@ -64,6 +64,11 @@ it("loads reports in workerd and rejects upstream redirects without following th
             contents: compile("src/lib/access.ts"),
           },
           { type: "ESModule", path: "lib/identity", contents: compile("src/lib/identity.ts") },
+          {
+            type: "ESModule",
+            path: "lib/staffIdentity",
+            contents: compile("src/lib/staffIdentity.ts"),
+          },
           { type: "ESModule", path: "routes/me", contents: compile("src/routes/me.ts") },
           {
             type: "ESModule",

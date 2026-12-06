@@ -1,5 +1,6 @@
 import type { Env } from "./types";
 import { getActorEmail } from "./identity";
+import { staffIdentity } from "./staffIdentity";
 import { forbidden } from "./http";
 
 export type Actor = {
@@ -17,16 +18,19 @@ type ActorRow = {
 
 export async function getActor(env: Env, request: Request): Promise<Actor | null> {
   const email = getActorEmail(request);
+  const staff = staffIdentity.get(request);
+  const scope = staff?.workspaceId;
   const rows = await env.DB.prepare(
     `SELECT workspace_id, workspace_admin, system_admin
      FROM users
-     WHERE email = ?`
+     WHERE email = ? AND (? IS NULL OR workspace_id = ?)`
   )
-    .bind(email)
+    .bind(email, scope ?? null, scope ?? null)
     .all<ActorRow>();
 
   const results = rows.results ?? [];
   if (results.length === 0) {
+    if (staff) return null;
     const countRow = await env.DB.prepare(`SELECT COUNT(*) as count FROM users`).first<{
       count: number;
     }>();
@@ -45,7 +49,7 @@ export async function getActor(env: Env, request: Request): Promise<Actor | null
   const workspaceAdminIds = results
     .filter((row) => Boolean(row.workspace_admin))
     .map((row) => row.workspace_id);
-  const isSystemAdmin = results.some((row) => Boolean(row.system_admin));
+  const isSystemAdmin = !scope && results.some((row) => Boolean(row.system_admin));
 
   return {
     email,

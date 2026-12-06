@@ -2,10 +2,16 @@ name = "ftops-ui"
 compatibility_date = "2026-01-01"
 compatibility_flags = ["nodejs_compat"]
 main = "worker.deploy.ts"
+workers_dev = false
+preview_urls = false
+keep_vars = true
 
 routes = [
   { pattern = "ops.from-trees.com/*", zone_name = "from-trees.com" }
 ]
+
+[vars]
+FTOPS_REQUIRE_AUTH = "true"
 
 [[services]]
 binding = "API"
@@ -18,3 +24,9 @@ directory = "./build/client"
 [observability.logs]
 enabled = true
 invocation_logs = true
+
+# Staff requests use a private entrypoint with workspace scoping.
+[[services]]
+binding = "STAFF_API"
+service = "ftops"
+entrypoint = "StaffApi"
