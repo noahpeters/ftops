@@ -46,6 +46,7 @@ import { IngestPanel } from "./features/ingest/IngestPanel";
 import { listWorkspaces, type WorkspaceRow } from "./features/workspaces/api";
 import { WorkspacesPanel } from "./features/workspaces/WorkspacesPanel";
 import { TasksBoard } from "./features/tasks/TasksBoard";
+import { StaffSignInSettings } from "./features/workspaces/StaffSignInSettings";
 import { UsersPanel } from "./features/users/UsersPanel";
 import { CustomersPanel } from "./features/customers/CustomersPanel";
 import { getPreferences, setPreference, type UserPreferences } from "./features/preferences/api";
@@ -1506,10 +1507,15 @@ export function UsersRoute(): JSX.Element {
     return <NotAuthorized />;
   }
   return (
-    <UsersPanel
-      workspaceId={selectedWorkspaceId}
-      canEditSystemAdmin={Boolean(actor?.isSystemAdmin)}
-    />
+    <>
+      <UsersPanel
+        workspaceId={selectedWorkspaceId}
+        canEditSystemAdmin={Boolean(actor?.isSystemAdmin)}
+      />
+      {selectedWorkspaceId && (
+        <StaffSignInSettings key={selectedWorkspaceId} workspaceId={selectedWorkspaceId} />
+      )}
+    </>
   );
 }
 

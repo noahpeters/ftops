@@ -10,6 +10,7 @@ import { expect, it } from "vitest";
 const origin = "https://ops.from-trees.com";
 const custosIssuer = "https://signin.from-trees.com";
 const workspaceIssuer = "https://workspace.example.com";
+const configuredIssuer = "https://identity.example.com";
 
 it("signs staff in through Custos or a workspace provider and scopes the private FTOPS API", async () => {
   const { publicKey, privateKey } = await generateKeyPair("RS256");
@@ -112,6 +113,17 @@ it("signs staff in through Custos or a workspace provider and scopes the private
         compatibilityDate: "2026-01-01",
         compatibilityFlags: ["nodejs_compat"],
         d1Databases: ["DB"],
+        bindings: { WORKSPACE_OIDC_ENCRYPTION_KEY: sessionKey, APP_BASE_URL: origin },
+        outboundService: async (request) => {
+          expect(request.url).toBe(configuredIssuer + "/.well-known/openid-configuration");
+          return Response.json({
+            issuer: configuredIssuer,
+            authorization_endpoint: configuredIssuer + "/authorize",
+            token_endpoint: configuredIssuer + "/token",
+            jwks_uri: configuredIssuer + "/jwks",
+            code_challenge_methods_supported: ["S256"],
+          });
+        },
       },
     ],
   });
@@ -129,9 +141,16 @@ it("signs staff in through Custos or a workspace provider and scopes the private
       .prepare("INSERT INTO users VALUES ('team_one', ?, 1, 1), ('team_two', ?, 0, 0)")
       .bind(email, email)
       .run();
-    await db.exec("CREATE TABLE workspaces (id TEXT, name TEXT);");
+    await db.exec("CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT);");
     await db.exec(
       "INSERT INTO workspaces VALUES ('team_one','Team One'),('team_two','Team Two'),('unrelated','Private Company')"
+    );
+    const settingsMigration = readFileSync("migrations/0049_workspace_staff_sign_in.sql", "utf8");
+    for (const statement of settingsMigration.split(";").filter((line) => line.trim())) {
+      await db.prepare(statement.trim()).run();
+    }
+    await db.exec(
+      "INSERT INTO workspace_staff_sign_in(workspace_id, mode, revision) VALUES('team_two', 'custos', 'test')"
     );
     const request = (path: string, init?: Parameters<Miniflare["dispatchFetch"]>[1]) =>
       mf.dispatchFetch(origin + path, { redirect: "manual", ...init });
@@ -234,7 +253,7 @@ it("signs staff in through Custos or a workspace provider and scopes the private
     const nativeActor = await (
       await request("/api/me", { headers: cookies(signed, "__Host-ftops-session") })
     ).json();
-    expect(nativeActor).toMatchObject({ email, isSystemAdmin: true, workspaceIds: ["team_two"] });
+    expect(nativeActor).toMatchObject({ email, isSystemAdmin: false, workspaceIds: ["team_two"] });
 
     await db.exec("DELETE FROM workspaces WHERE id='team_two'");
     const single = await follow(await post("/auth/sign-in", { email, next: "/tasks" }));
@@ -290,6 +309,9 @@ it("signs staff in through Custos or a workspace provider and scopes the private
         .some((entry) => entry.startsWith("__Host-ftops-session=;") && entry.endsWith("Max-Age=0"))
     ).toBe(true);
 
+    await db.exec(
+      "INSERT INTO workspace_staff_sign_in(workspace_id, mode, revision) VALUES('team_two', 'custos', 'test') ON CONFLICT DO NOTHING"
+    );
     const employee = "operator@example.com";
     await db.prepare("INSERT INTO users VALUES ('team_two', ?, 1, 0)").bind(employee).run();
     async function nativeLogin(sub: string, verified: string, emailVerified = true) {
@@ -324,6 +346,60 @@ it("signs staff in through Custos or a workspace provider and scopes the private
     // A later membership with the same email cannot revive the old browser session.
     await db.prepare("INSERT INTO users VALUES ('team_two', ?, 0, 0)").bind(employee).run();
     expect((await request("/api/me", { headers: staffHeaders })).status).toBe(401);
+
+    await db.prepare("UPDATE users SET workspace_admin=1 WHERE email=?").bind(employee).run();
+    const freshNative = await nativeLogin("employee-fresh", employee);
+    const adminHeaders = cookies(freshNative, "__Host-ftops-session");
+    const settingsPath = "/api/workspaces/team_two/staff-sign-in";
+    const writeSettings = (mode: string, headers: Record<string, string>) =>
+      request(settingsPath, {
+        method: "PUT",
+        headers: { ...headers, origin, "Content-Type": "application/json" },
+        body: JSON.stringify({
+          mode,
+          oidc: { issuer: configuredIssuer, clientId: "workspace-managed", clientSecret },
+        }),
+      });
+    expect((await writeSettings("oidc", {})).status).toBe(401);
+    const configured = await writeSettings("oidc", adminHeaders);
+    expect(configured.status).toBe(200);
+    const safeSettings = await configured.text();
+    expect(safeSettings).not.toContain(clientSecret);
+    expect(JSON.parse(safeSettings)).toMatchObject({
+      mode: "oidc",
+      oidc: { issuer: configuredIssuer, hasSecret: true },
+    });
+    expect(
+      (
+        await db
+          .prepare(
+            "SELECT configuration FROM workspace_staff_sign_in WHERE workspace_id='team_two'"
+          )
+          .first<{ configuration: string }>()
+      )?.configuration
+    ).not.toContain(clientSecret);
+    expect((await request("/api/me", { headers: adminHeaders })).status).toBe(401);
+    const configuredRoute = new URL(JSON.parse(safeSettings).callback).pathname.split("/").at(-1)!;
+    const external = await follow(
+      await post("/auth/sign-in", { email: employee, next: "/tasks?workspace=team_two" })
+    );
+    expect(authorization.origin).toBe(configuredIssuer);
+    expect(authorization.searchParams.get("login_hint")).toBe(employee);
+    tokenClaims = { sub: "company-staff", email: employee.toUpperCase(), email_verified: true };
+    const externalSession = await finish(configuredRoute, external);
+    expect(externalSession.headers.get("location")).toBe("/tasks?workspace=team_two");
+    const externalHeaders = cookies(externalSession, "__Host-ftops-session");
+    expect(await (await request("/api/me", { headers: externalHeaders })).json()).toMatchObject({
+      email: employee,
+      isSystemAdmin: false,
+      workspaceIds: ["team_two"],
+      workspaceAdminIds: ["team_two"],
+    });
+    expect((await request("/api/workspaces/team_one", { headers: externalHeaders })).status).toBe(
+      403
+    );
+    expect((await writeSettings("custos", externalHeaders)).status).toBe(200);
+    expect((await request("/api/me", { headers: externalHeaders })).status).toBe(401);
   } finally {
     await mf.dispose();
   }

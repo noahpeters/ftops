@@ -1,5 +1,12 @@
 import type { AuthPage } from "../types/authScreen";
-import { base64url, createRemoteJWKSet, EncryptJWT, jwtDecrypt, jwtVerify } from "jose";
+import {
+  base64url,
+  createRemoteJWKSet,
+  customFetch,
+  EncryptJWT,
+  jwtDecrypt,
+  jwtVerify,
+} from "jose";
 
 const origin = "https://ops.from-trees.com";
 const issuer = "https://signin.from-trees.com";
@@ -21,6 +28,9 @@ type Provider = {
   clientId: string;
   clientSecret: string;
   identities: Record<string, string>;
+  method?: "client_secret_basic" | "client_secret_post";
+  algorithms?: string[];
+  revision?: string;
 };
 type WorkspaceProvider = Provider & { workspaceId: string };
 type AuthConfig = {
@@ -47,6 +57,7 @@ type OAuthFlow = {
   next: string;
   workspace: string | null;
   localEmail?: string;
+  revision?: string;
 };
 
 function config(raw: string): AuthConfig {
@@ -71,6 +82,64 @@ function provider(
   if (!/^[A-Za-z0-9_-]{43}$/.test(routeId)) return undefined;
   const workspace = own(settings.workspaces ?? {}, routeId);
   return workspace?.workspaceId ? workspace : undefined;
+}
+
+type WorkspaceSignIn = {
+  mode: "custos" | "oidc" | "disabled";
+  revision?: string;
+  routeId?: string;
+  provider?: {
+    issuer: string;
+    authorize: string;
+    token: string;
+    jwks: string;
+    clientId: string;
+    clientSecret: string;
+    accounts?: Record<string, string>;
+    method?: Provider["method"];
+    algorithms?: string[];
+  };
+};
+async function configuredWorkspace(api: StaffApi | undefined, workspace: string) {
+  if (!api) return null;
+  const response = await api.fetch(
+    new Request("http://internal/auth/workspace-provider?" + new URLSearchParams({ workspace }))
+  );
+  if (!response.ok) throw Error();
+  return (await response.json()) as WorkspaceSignIn | null;
+}
+
+async function resolveProvider(
+  settings: AuthConfig,
+  routeId: string,
+  workspace?: string | null,
+  api?: StaffApi
+) {
+  if (workspace) {
+    const data = await configuredWorkspace(api, workspace);
+    if (data) {
+      if (data.mode === "custos" && routeId === "custos")
+        return { ...provider(settings, routeId)!, revision: data.revision };
+      if (data.mode === "oidc" && data.routeId === routeId && data.provider) {
+        const p = data.provider;
+        return {
+          issuer: p.issuer,
+          authorizationEndpoint: p.authorize,
+          tokenEndpoint: p.token,
+          jwksUri: p.jwks,
+          clientId: p.clientId,
+          clientSecret: p.clientSecret,
+          identities: p.accounts ?? {},
+          method: p.method,
+          algorithms: p.algorithms,
+          revision: data.revision,
+          workspaceId: workspace,
+        };
+      }
+      return undefined;
+    }
+  }
+  return provider(settings, routeId);
 }
 
 function https(value: string) {
@@ -146,21 +215,23 @@ export async function staffIdentity(
       !session ||
       typeof session.routeId !== "string" ||
       typeof session.workspace !== "string" ||
+      typeof session.localEmail !== "string" ||
       !session.sub
     )
       return null;
-    const rp = provider(settings, session.routeId);
+    const rp = await resolveProvider(settings, session.routeId, session.workspace, api);
     if (
       !rp ||
       rp.issuer !== session.iss ||
       rp.clientId !== session.client ||
-      routeForWorkspace(settings, session.workspace) !== session.routeId
+      (rp.revision ?? null) !== (session.revision ?? null) ||
+      (await routeForWorkspace(settings, session.workspace, api)) !== session.routeId
     )
       return null;
     const email =
       session.routeId === "custos"
         ? await custosEmail(settings, session.sub, api)
-        : mapping(rp, session.sub);
+        : (mapping(rp, session.sub) ?? (rp.revision ? session.localEmail : undefined));
     return email && email === session.localEmail
       ? { email, workspaceId: session.workspace, native: session.routeId === "custos" }
       : null;
@@ -194,11 +265,17 @@ function callback(routeId: string) {
   return `${origin}/auth/callback/${routeId}`;
 }
 
-function routeForWorkspace(settings: AuthConfig, id: string) {
+async function routeForWorkspace(settings: AuthConfig, id: string, api?: StaffApi) {
+  const data = await configuredWorkspace(api, id);
+  if (data) {
+    if (data.mode === "custos") return "custos";
+    if (data.mode === "oidc" && data.routeId) return data.routeId;
+    return undefined;
+  }
   const configured = Object.entries(settings.workspaces ?? {}).filter(
     ([, item]) => item.workspaceId === id
   );
-  if (configured.length === 0) return "custos";
+  if (configured.length === 0) return undefined;
   const [route] = configured[0];
   if (configured.length !== 1 || route === "custos" || !provider(settings, route)) throw Error();
   return route;
@@ -251,9 +328,11 @@ async function begin(
   email: string,
   next: string,
   localEmail?: string,
-  fromForm = false
+  fromForm = false,
+  workspace?: string,
+  api?: StaffApi
 ): Promise<Response | AuthPage> {
-  const rp = provider(settings, routeId);
+  const rp = await resolveProvider(settings, routeId, workspace, api);
   if (!rp?.clientId || !rp.clientSecret) throw Error();
   https(rp.issuer);
   const state = random(),
@@ -284,7 +363,8 @@ async function begin(
     routeId,
     issuer: rp.issuer,
     client: rp.clientId,
-    workspace: rp.workspaceId ?? null,
+    workspace: workspace ?? rp.workspaceId ?? null,
+    revision: rp.revision,
     next,
     localEmail,
   };
@@ -298,14 +378,20 @@ async function begin(
   };
 }
 
-async function finish(settings: AuthConfig, flow: OAuthFlow, args: URLSearchParams) {
-  const rp = provider(settings, flow.routeId);
+async function finish(
+  settings: AuthConfig,
+  flow: OAuthFlow,
+  args: URLSearchParams,
+  api?: StaffApi
+) {
+  const rp = await resolveProvider(settings, flow.routeId, flow.workspace, api);
   const code = args.get("code");
   if (
     !rp ||
     flow.issuer !== rp.issuer ||
     flow.client !== rp.clientId ||
-    flow.workspace !== (rp.workspaceId ?? null) ||
+    (flow.routeId !== "custos" && flow.workspace !== (rp.workspaceId ?? null)) ||
+    flow.revision !== rp.revision ||
     args.has("error") ||
     !code ||
     code.length > 2048 ||
@@ -315,40 +401,49 @@ async function finish(settings: AuthConfig, flow: OAuthFlow, args: URLSearchPara
     (args.has("iss") ? args.get("iss") !== rp.issuer : flow.routeId === "custos")
   )
     throw Error();
+  const form = new URLSearchParams({
+    grant_type: "authorization_code",
+    code,
+    redirect_uri: callback(flow.routeId),
+    code_verifier: flow.verifier,
+  });
+  const headers = new Headers();
+  if (rp.method === "client_secret_post") {
+    form.set("client_id", rp.clientId);
+    form.set("client_secret", rp.clientSecret);
+  } else {
+    headers.set(
+      "Authorization",
+      "Basic " + btoa(encodeURIComponent(rp.clientId) + ":" + encodeURIComponent(rp.clientSecret))
+    );
+  }
   const result = await fetch(https(rp.tokenEndpoint), {
     method: "POST",
     redirect: "manual",
     signal: AbortSignal.timeout(5000),
-    headers: {
-      Authorization:
-        "Basic " +
-        btoa(encodeURIComponent(rp.clientId) + ":" + encodeURIComponent(rp.clientSecret)),
-    },
-    body: new URLSearchParams({
-      grant_type: "authorization_code",
-      code,
-      redirect_uri: callback(flow.routeId),
-      code_verifier: flow.verifier,
-    }),
+    headers,
+    body: form,
   });
   if (!result.ok) throw Error();
   const { id_token } = (await result.json()) as { id_token?: string };
   if (!id_token || id_token.length > 8192) throw Error();
-  const keys = createRemoteJWKSet(https(rp.jwksUri), { timeoutDuration: 5000 });
+  const keys = createRemoteJWKSet(https(rp.jwksUri), {
+    timeoutDuration: 5000,
+    [customFetch]: (url, init) => fetch(url, { ...init, redirect: "manual" }),
+  });
   const { payload } = await jwtVerify(id_token, keys, {
     issuer: rp.issuer,
     audience: rp.clientId,
-    algorithms: ["RS256"],
+    algorithms: rp.algorithms ?? ["RS256"],
     maxTokenAge: 300,
-    requiredClaims: ["sub", "iat", "exp", "nonce", "email", "email_verified", "auth_time"],
+    requiredClaims: ["sub", "iat", "exp", "nonce", "auth_time"],
   });
   const authTime = payload.auth_time;
   if (
     !payload.sub ||
-    payload.aud !== rp.clientId ||
+    (Array.isArray(payload.aud) && payload.aud.length > 1 && payload.azp !== rp.clientId) ||
+    (payload.azp !== undefined && payload.azp !== rp.clientId) ||
     payload.nonce !== flow.nonce ||
-    !mailbox(payload.email) ||
-    payload.email_verified !== true ||
     typeof authTime !== "number" ||
     !Number.isSafeInteger(authTime) ||
     authTime > now() ||
@@ -357,8 +452,15 @@ async function finish(settings: AuthConfig, flow: OAuthFlow, args: URLSearchPara
     throw Error();
   return {
     subject: payload.sub,
-    email: payload.email,
-    localEmail: mapping(rp, payload.sub),
+    email:
+      mailbox(payload.email) && payload.email_verified === true
+        ? payload.email.toLowerCase()
+        : undefined,
+    localEmail:
+      mapping(rp, payload.sub) ??
+      (rp.revision && mailbox(payload.email) && payload.email_verified === true
+        ? payload.email.toLowerCase()
+        : undefined),
     authTime,
   };
 }
@@ -371,13 +473,21 @@ async function complete(
   localEmail: string,
   authTime: number,
   next: string,
-  api?: StaffApi
+  api?: StaffApi,
+  expectedRevision?: string | null
 ) {
-  const rp = provider(settings, routeId);
-  if (!rp || routeForWorkspace(settings, workspace) !== routeId || authTime + week <= now())
+  const rp = await resolveProvider(settings, routeId, workspace, api);
+  if (
+    !rp ||
+    (await routeForWorkspace(settings, workspace, api)) !== routeId ||
+    authTime + week <= now() ||
+    (expectedRevision !== undefined && (rp.revision ?? null) !== expectedRevision)
+  )
     throw Error();
   const currentEmail =
-    routeId === "custos" ? await custosEmail(settings, subject, api) : mapping(rp, subject);
+    routeId === "custos"
+      ? await custosEmail(settings, subject, api)
+      : (mapping(rp, subject) ?? (rp.revision ? localEmail : undefined));
   if (currentEmail !== localEmail) throw Error();
   const session = await seal(
     settings,
@@ -389,6 +499,7 @@ async function complete(
       routeId,
       workspace,
       localEmail,
+      revision: rp.revision,
     },
     authTime + week
   );
@@ -409,7 +520,8 @@ async function select(
   api?: StaffApi,
   fromForm = false
 ) {
-  const routeId = routeForWorkspace(settings, workspace.id);
+  const routeId = await routeForWorkspace(settings, workspace.id, api);
+  if (!routeId) throw Error();
   if (routeId === "custos") {
     return await complete(
       settings,
@@ -422,7 +534,16 @@ async function select(
       api
     );
   }
-  return await begin(settings, routeId, routing.email, routing.next, routing.email, fromForm);
+  return await begin(
+    settings,
+    routeId,
+    routing.email,
+    routing.next,
+    routing.email,
+    fromForm,
+    workspace.id,
+    api
+  );
 }
 
 export async function signIn(
@@ -460,6 +581,12 @@ export async function signIn(
       const email = body.get("email")?.toString().trim();
       const next = returnPath(body.get("next")?.toString() ?? null);
       if (!mailbox(email)) return { screen: { kind: "sign-in", next, invalid: true }, status: 400 };
+      const workspace = new URL(next, origin).searchParams.get("workspace");
+      if (workspace) {
+        const route = await routeForWorkspace(settings, workspace, api);
+        if (!route) throw Error();
+        return await begin(settings, route, email, next, email.toLowerCase(), true, workspace, api);
+      }
       return await begin(settings, "custos", email, next, undefined, true);
     }
     if (path === "/auth/choose") {
@@ -482,7 +609,7 @@ export async function signIn(
     if (request.method !== "GET") return new Response(null, { status: 405 });
     const flow = (await open(request, settings, flowCookie)) as OAuthFlow | null;
     if (!flow || flow.routeId !== match[1]) throw Error();
-    const identity = await finish(settings, flow, url.searchParams);
+    const identity = await finish(settings, flow, url.searchParams, api);
     if (flow.routeId !== "custos") {
       if (!flow.workspace || !identity.localEmail || identity.localEmail !== flow.localEmail)
         throw Error();
@@ -495,9 +622,12 @@ export async function signIn(
         identity.subject,
         identity.localEmail,
         identity.authTime,
-        flow.next
+        flow.next,
+        api,
+        flow.revision ?? null
       );
     }
+    if (!identity.email) throw Error();
     const email = await custosEmail(settings, identity.subject, api, identity.email);
     if (!email) throw Error();
     const routing = {
@@ -506,7 +636,13 @@ export async function signIn(
       authTime: identity.authTime,
       next: flow.next,
     };
-    const options = await memberships(api, routing.email);
+    const available = await memberships(api, routing.email);
+    const allowed = await Promise.all(
+      available.map((row) => routeForWorkspace(settings, row.id, api))
+    );
+    const options = available.filter(
+      (row, index) => allowed[index] && (!flow.workspace || flow.workspace === row.id)
+    );
     if (!options.length) throw Error();
     if (options.length === 1) return await select(settings, routing, options[0], api);
     return redirect(
