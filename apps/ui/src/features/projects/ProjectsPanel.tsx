@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspacePage } from "~/components/WorkspacePage";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Button,
@@ -9,7 +10,6 @@ import {
   Select,
   Status,
   TextArea,
-  WorkspaceHeader,
   gap,
   layout,
   type TableColumn,
@@ -268,8 +268,7 @@ export function ProjectsPanel({
   );
 
   return (
-    <section className={stylex(layout.stack, gap.lg)}>
-      <WorkspaceHeader label="Projects" title="Projects" level={1} />
+    <WorkspacePage bodyClassName={stylex(layout.stack, gap.lg)} label="Projects" title="Projects">
       <div className={stylex(styles.layout)}>
         <Panel
           title="Project directory"
@@ -373,7 +372,7 @@ export function ProjectsPanel({
           )}
         </Panel>
       </div>
-    </section>
+    </WorkspacePage>
   );
 }
 

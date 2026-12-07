@@ -1,12 +1,12 @@
-import { Panel, Status, WorkspaceHeader } from "@from-trees/ui";
+import { WorkspacePage } from "~/components/WorkspacePage";
+import { Panel, Status } from "@from-trees/ui";
 
 export default function NotFound(): JSX.Element {
   return (
-    <>
-      <WorkspaceHeader label="Navigation" title="Not found" level={1} />
+    <WorkspacePage label="Navigation" title="Not found">
       <Panel title="Unavailable page">
         <Status>That page does not exist.</Status>
       </Panel>
-    </>
+    </WorkspacePage>
   );
 }

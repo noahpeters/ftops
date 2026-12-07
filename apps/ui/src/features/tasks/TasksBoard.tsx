@@ -1,7 +1,8 @@
 "use client";
 
+import { WorkspacePage } from "~/components/WorkspacePage";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import { Badge, Button, Panel, Select, Status, WorkspaceHeader } from "@from-trees/ui";
+import { Badge, Button, Panel, Select, Status } from "@from-trees/ui";
 import stylex from "~/lib/stylex";
 import { color, space } from "@from-trees/ui/tokens.stylex";
 import {
@@ -26,9 +27,6 @@ const LANE_CONFIG: Array<{ key: LaneKey; label: string }> = [
 ];
 
 const styles = stylex.create({
-  panel: {
-    padding: { default: "24px 32px", "@media (max-width: 640px)": "12px 4px" },
-  },
   header: {
     display: "flex",
     flexWrap: "wrap",
@@ -296,22 +294,21 @@ export function TasksBoard({ workspaceId }: { workspaceId: string | null }): JSX
   }, [projects]);
 
   return (
-    <section className={stylex(styles.panel)}>
+    <WorkspacePage
+      label="Tasks"
+      title="Tasks"
+      metadata={
+        kanban
+          ? `Week of ${formatDate(kanban.weekStart)} – ${formatDate(kanban.weekEnd)}`
+          : undefined
+      }
+      headerControls={
+        <Button onPress={loadKanban} isDisabled={loading}>
+          {loading ? "Refreshing…" : "Refresh"}
+        </Button>
+      }
+    >
       <div className={stylex(styles.header)}>
-        <WorkspaceHeader
-          label="Tasks"
-          title="Tasks"
-          level={1}
-          metadata={
-            kanban
-              ? `Week of ${formatDate(kanban.weekStart)} – ${formatDate(kanban.weekEnd)}`
-              : undefined
-          }
-        >
-          <Button onPress={loadKanban} isDisabled={loading}>
-            {loading ? "Refreshing…" : "Refresh"}
-          </Button>
-        </WorkspaceHeader>
         <Select
           label="Task type"
           value={taskType}
@@ -450,7 +447,7 @@ export function TasksBoard({ workspaceId }: { workspaceId: string | null }): JSX
           onUpdated={loadKanban}
         />
       )}
-    </section>
+    </WorkspacePage>
   );
 }
 

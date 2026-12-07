@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspacePage } from "~/components/WorkspacePage";
 import { useCallback, useEffect, useRef, useState } from "react";
 import stylex from "~/lib/stylex";
 import {
@@ -10,7 +11,6 @@ import {
   SegmentedControl,
   Select,
   Status,
-  WorkspaceHeader,
   gap,
   layout,
   type TableColumn,
@@ -316,12 +316,16 @@ export function IngestPanel({
   );
 
   return (
-    <section className={stylex(layout.stack, gap.lg)}>
-      <WorkspaceHeader label="Ingest" title="Ingest" level={1}>
+    <WorkspacePage
+      bodyClassName={stylex(layout.stack, gap.lg)}
+      label="Ingest"
+      title="Ingest"
+      headerControls={
         <Button onPress={refresh} isDisabled={loading}>
           {loading ? "Loading…" : "Refresh"}
         </Button>
-      </WorkspaceHeader>
+      }
+    >
       <SegmentedControl
         label="Ingest activity"
         value={view}
@@ -553,6 +557,6 @@ export function IngestPanel({
         {replayTarget && <p>Request: {replayTarget}</p>}
         {toast?.type === "error" && <Status tone="danger">{toast.message}</Status>}
       </Dialog>
-    </section>
+    </WorkspacePage>
   );
 }

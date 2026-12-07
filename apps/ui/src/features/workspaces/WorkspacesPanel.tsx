@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspacePage } from "~/components/WorkspacePage";
 import { useEffect, useState } from "react";
 import {
   Button,
@@ -8,7 +9,6 @@ import {
   Panel,
   Status,
   TextInput,
-  WorkspaceHeader,
   gap,
   layout,
   type TableColumn,
@@ -178,8 +178,11 @@ export function WorkspacesPanel({
   }
 
   return (
-    <div className={stylex(layout.stack, gap.lg)}>
-      <WorkspaceHeader label="Workspaces" title="Workspaces" level={1} />
+    <WorkspacePage
+      bodyClassName={stylex(layout.stack, gap.lg)}
+      label="Workspaces"
+      title="Workspaces"
+    >
       {error && !editTarget && <Status tone="danger">{error}</Status>}
 
       <Panel title="Create workspace">
@@ -327,6 +330,6 @@ export function WorkspacesPanel({
           <p>This action cannot be undone.</p>
         )}
       </Dialog>
-    </div>
+    </WorkspacePage>
   );
 }
