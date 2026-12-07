@@ -23,7 +23,7 @@ export async function getActor(env: Env, request: Request): Promise<Actor | null
   const rows = await env.DB.prepare(
     `SELECT workspace_id, workspace_admin, system_admin
      FROM users
-     WHERE email = ? AND (? IS NULL OR workspace_id = ?)`
+     WHERE email = ? AND ops_enabled = 1 AND (? IS NULL OR workspace_id = ?)`
   )
     .bind(email, scope ?? null, scope ?? null)
     .all<ActorRow>();

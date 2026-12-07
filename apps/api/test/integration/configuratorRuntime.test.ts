@@ -100,10 +100,10 @@ it("loads reports in workerd and rejects upstream redirects without following th
   try {
     const db = await mf.getD1Database("DB", "reporting-api");
     await db.exec(
-      "CREATE TABLE users (email TEXT, workspace_id TEXT, workspace_admin INTEGER, system_admin INTEGER)"
+      "CREATE TABLE users (email TEXT, workspace_id TEXT, workspace_admin INTEGER, system_admin INTEGER, ops_enabled INTEGER NOT NULL DEFAULT 1)"
     );
     await db.exec(
-      "INSERT INTO users VALUES ('admin@example.com','default',1,0), ('member@example.com','default',0,0), ('other@example.com','other',1,0)"
+      "INSERT INTO users (email,workspace_id,workspace_admin,system_admin) VALUES ('admin@example.com','default',1,0), ('member@example.com','default',0,0), ('other@example.com','other',1,0)"
     );
     const headers = { "Cf-Access-Authenticated-User-Email": "admin@example.com" };
     const memberHeaders = { "Cf-Access-Authenticated-User-Email": "member@example.com" };

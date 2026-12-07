@@ -28,7 +28,7 @@ export class StaffApi extends WorkerEntrypoint<Env> {
       const memberships = await this.env.DB.prepare(
         `SELECT workspaces.id, workspaces.name
          FROM workspaces WHERE EXISTS (
-           SELECT 1 FROM users WHERE users.workspace_id = workspaces.id AND users.email = ?
+           SELECT 1 FROM users WHERE users.workspace_id = workspaces.id AND users.email = ? AND users.ops_enabled = 1
          ) ORDER BY workspaces.name, workspaces.id`
       )
         .bind(email)

@@ -6,6 +6,10 @@ export type Env = {
   CABINET_ANALYTICS_URL?: string;
   CABINET_ANALYTICS_READ_TOKEN?: string;
   DB: D1Database;
+  CUSTOS_PROVISIONING?: Fetcher;
+  MAIL_PROVISIONING?: Fetcher;
+  CABINITRON_PROVISIONING?: Fetcher;
+  STAFF_PROVISIONING_WORKSPACE_ID?: string;
   AI?: {
     run(model: string, input: Record<string, unknown>): Promise<{ response?: unknown } | string>;
   };

@@ -61,7 +61,23 @@ bucket_name = "ftops-customer-emails"
 enabled = true
 invocation_logs = true
 
+[[services]]
+binding = "CUSTOS_PROVISIONING"
+service = "custos"
+entrypoint = "Provisioning"
+
+[[services]]
+binding = "MAIL_PROVISIONING"
+service = "from-trees-email-explorer"
+entrypoint = "OpsMailProvisioning"
+
+[[services]]
+binding = "CABINITRON_PROVISIONING"
+service = "cabinitron"
+entrypoint = "OpsProvisioning"
+
 [vars]
+STAFF_PROVISIONING_WORKSPACE_ID = "default"
 # Workspace that owns the data exposed by the private H2 reporting service.
 CABINET_ANALYTICS_WORKSPACE_ID = "default"
 # Existing production from-trees.com website integration.

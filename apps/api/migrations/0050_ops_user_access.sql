@@ -1,0 +1,1 @@
+ALTER TABLE users ADD COLUMN ops_enabled INTEGER NOT NULL DEFAULT 1 CHECK (ops_enabled IN (0, 1));
