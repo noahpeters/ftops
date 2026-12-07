@@ -3,6 +3,8 @@ import type { Env } from "../lib/types";
 import { nowISO } from "../lib/utils";
 import { canAccessWorkspace, canAdminWorkspace, requireActor } from "../lib/access";
 import { staffSignInSettings } from "../lib/workspaceStaffSignIn";
+import { provisionUser, provisioningConnection } from "../services/serviceProvisioning";
+import { manageCustosAccess } from "../services/custosProvisioning";
 import { sendDailySummaryForUser } from "../services/dailySummary";
 
 const SLUG_REGEX = /^[a-z0-9-]{3,40}$/;
@@ -122,7 +124,7 @@ export async function handleWorkspaces(
 
     if (request.method === "GET") {
       const result = await env.DB.prepare(
-        `SELECT workspace_id, user_id, name, email, workspace_admin, system_admin
+        `SELECT workspace_id, user_id, name, email, workspace_admin, system_admin, ops_enabled
          FROM users
          WHERE workspace_id = ?
          ORDER BY name ASC, email ASC`
@@ -140,6 +142,7 @@ export async function handleWorkspaces(
       let body: {
         name?: string;
         email?: string;
+        ops_enabled?: boolean;
         workspace_admin?: boolean;
         system_admin?: boolean;
       } = {};
@@ -147,6 +150,7 @@ export async function handleWorkspaces(
         body = (await request.json()) as {
           name?: string;
           email?: string;
+          ops_enabled?: boolean;
           workspace_admin?: boolean;
           system_admin?: boolean;
         };
@@ -154,34 +158,37 @@ export async function handleWorkspaces(
         body = {};
       }
 
-      const name = body.name?.trim();
-      const email = body.email?.trim();
-      if (!name || !email) {
+      const name = typeof body.name === "string" ? body.name.trim() : "";
+      const email = typeof body.email === "string" ? body.email.trim().toLowerCase() : "";
+      if (!name || email.length > 254 || !/^[^@\s,]+@[^@\s,]+\.[^@\s,]+$/.test(email)) {
         return badRequest("missing_name_or_email");
       }
+      if (body.ops_enabled !== undefined && typeof body.ops_enabled !== "boolean")
+        return badRequest("invalid_ops_access");
       if (body.system_admin && !actor.isSystemAdmin) {
         return forbidden("forbidden");
       }
 
-      const userId = crypto.randomUUID();
-      const workspaceAdmin = body.workspace_admin ? 1 : 0;
-      const systemAdmin = body.system_admin ? 1 : 0;
-
-      await env.DB.prepare(
-        `INSERT INTO users
-          (workspace_id, user_id, name, email, workspace_admin, system_admin)
-         VALUES (?, ?, ?, ?, ?, ?)`
-      )
-        .bind(workspaceId, userId, name, email, workspaceAdmin, systemAdmin)
-        .run();
-
       const user = await env.DB.prepare(
-        `SELECT workspace_id, user_id, name, email, workspace_admin, system_admin
-         FROM users
-         WHERE workspace_id = ? AND user_id = ?`
+        `INSERT INTO users
+          (workspace_id, user_id, name, email, workspace_admin, system_admin, ops_enabled)
+         SELECT ?, ?, ?, ?, ?, ?, ?
+         WHERE NOT EXISTS (SELECT 1 FROM users WHERE workspace_id=? AND email=? COLLATE NOCASE)
+         RETURNING workspace_id,user_id,name,email,workspace_admin,system_admin,ops_enabled`
       )
-        .bind(workspaceId, userId)
+        .bind(
+          workspaceId,
+          crypto.randomUUID(),
+          name,
+          email,
+          body.workspace_admin ? 1 : 0,
+          body.system_admin ? 1 : 0,
+          body.ops_enabled === false ? 0 : 1,
+          workspaceId,
+          email
+        )
         .first();
+      if (!user) return json({ error: "user_exists" }, 409);
 
       return json(user, 201);
     }
@@ -199,13 +206,21 @@ export async function handleWorkspaces(
       return notFound("Workspace not found");
     }
 
+    if (!canAdminWorkspace(actor, workspaceId)) return forbidden("forbidden");
+    const target = await env.DB.prepare(
+      "SELECT email,system_admin FROM users WHERE workspace_id=? AND user_id=?"
+    )
+      .bind(workspaceId, userId)
+      .first<{ email: string; system_admin: number }>();
+    if (!target) return notFound("User not found");
+    if (target.system_admin && !actor.isSystemAdmin && target.email !== actor.email)
+      return forbidden("forbidden");
+
     if (request.method === "PATCH") {
-      if (!canAdminWorkspace(actor, workspaceId)) {
-        return forbidden("forbidden");
-      }
       let body: {
         name?: string;
         email?: string;
+        ops_enabled?: boolean;
         workspace_admin?: boolean;
         system_admin?: boolean;
       } = {};
@@ -213,6 +228,7 @@ export async function handleWorkspaces(
         body = (await request.json()) as {
           name?: string;
           email?: string;
+          ops_enabled?: boolean;
           workspace_admin?: boolean;
           system_admin?: boolean;
         };
@@ -239,6 +255,14 @@ export async function handleWorkspaces(
         }
         updates.push("email = ?");
         bindings.push(email);
+      }
+
+      if (body.ops_enabled !== undefined) {
+        if (typeof body.ops_enabled !== "boolean") return badRequest("invalid_ops_access");
+        if (!body.ops_enabled && target.email.toLowerCase() === actor.email.toLowerCase())
+          return badRequest("cannot_revoke_own_access");
+        updates.push("ops_enabled = ?");
+        bindings.push(body.ops_enabled ? 1 : 0);
       }
 
       if (body.workspace_admin !== undefined) {
@@ -269,7 +293,7 @@ export async function handleWorkspaces(
         .run();
 
       const user = await env.DB.prepare(
-        `SELECT workspace_id, user_id, name, email, workspace_admin, system_admin
+        `SELECT workspace_id, user_id, name, email, workspace_admin, system_admin, ops_enabled
          FROM users
          WHERE workspace_id = ? AND user_id = ?`
       )
@@ -284,9 +308,8 @@ export async function handleWorkspaces(
     }
 
     if (request.method === "DELETE") {
-      if (!canAdminWorkspace(actor, workspaceId)) {
-        return forbidden("forbidden");
-      }
+      if (target.email.toLowerCase() === actor.email.toLowerCase())
+        return badRequest("cannot_revoke_own_access");
       const result = await env.DB.prepare(
         "DELETE FROM users WHERE workspace_id = ? AND user_id = ?"
       )
@@ -301,6 +324,30 @@ export async function handleWorkspaces(
     }
 
     return methodNotAllowed(["PATCH", "DELETE"]);
+  }
+
+  if (
+    segments.length === 3 &&
+    segments[1] === "provisioning" &&
+    (segments[2] === "mail" || segments[2] === "cabinitron")
+  ) {
+    if (!canAdminWorkspace(actor, segments[0])) return forbidden("forbidden");
+    return await provisioningConnection(request, env, segments[0], segments[2]);
+  }
+
+  if (
+    segments.length === 4 &&
+    segments[1] === "users" &&
+    (segments[3] === "mail" || segments[3] === "cabinitron")
+  ) {
+    if (!canAdminWorkspace(actor, segments[0])) return forbidden("forbidden");
+    return await provisionUser(request, env, segments[0], segments[2], segments[3]);
+  }
+
+  if (segments.length === 4 && segments[1] === "users" && segments[3] === "custos") {
+    const [workspaceId, , userId] = segments;
+    if (!canAdminWorkspace(actor, workspaceId)) return forbidden("forbidden");
+    return await manageCustosAccess(request, env, workspaceId, userId, actor.email);
   }
 
   if (segments.length === 4 && segments[1] === "users" && segments[3] === "daily-summary") {

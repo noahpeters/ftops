@@ -1,5 +1,6 @@
 "use client";
 
+import { ProvisioningIntegrations } from "./ProvisioningIntegrations";
 import { WorkspacePage } from "~/components/WorkspacePage";
 import { QuoSmsMappings } from "./QuoSmsMappings";
 import { color, metrics } from "@from-trees/ui/tokens.stylex";
@@ -305,6 +306,7 @@ export function IntegrationsPanel({
 
   return (
     <WorkspacePage label="Integrations" title="Integrations">
+      {workspaceId && <ProvisioningIntegrations workspaceId={workspaceId} />}
       <p className={stylex(styles.muted)}>
         Webhook endpoints:
         <br />

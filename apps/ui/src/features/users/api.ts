@@ -5,6 +5,7 @@ export type WorkspaceUser = {
   user_id: string;
   name: string;
   email: string;
+  ops_enabled: number | boolean;
   workspace_admin: number | boolean;
   system_admin: number | boolean;
 };
@@ -18,6 +19,7 @@ export async function createUser(
   payload: {
     name: string;
     email: string;
+    ops_enabled?: boolean;
     workspace_admin?: boolean;
     system_admin?: boolean;
   }
@@ -35,6 +37,7 @@ export async function updateUser(
   payload: {
     name?: string;
     email?: string;
+    ops_enabled?: boolean;
     workspace_admin?: boolean;
     system_admin?: boolean;
   }
@@ -61,5 +64,39 @@ export async function sendDailySummary(workspaceId: string, userId: string) {
     customerCount: number;
   }>(buildUrl(`/workspaces/${workspaceId}/users/${userId}/daily-summary`), {
     method: "POST",
+  });
+}
+
+export type ManagedService = "mail" | "cabinitron";
+type Scope = { scope_id: string; label: string };
+export type ServiceConnection = { connection: Scope | null; approved: Scope | null };
+
+export function workspaceConnection(workspaceId: string, service: ManagedService, method = "GET") {
+  return fetchJson<ServiceConnection>(
+    buildUrl(`/workspaces/${workspaceId}/provisioning/${service}`),
+    {
+      method,
+    }
+  );
+}
+
+export type CustosAccess = {
+  state: "none" | "invited" | "expired" | "setup_required" | "active" | "existing" | "revoked";
+  link?: string;
+};
+export type MailboxAccess = { address: string; assigned: boolean; available: boolean };
+export type CabinitronAccess = { role: "admin" | "designer" | "owner" | null };
+
+export function serviceAccess<T>(
+  workspaceId: string,
+  userId: string,
+  service: ManagedService | "custos",
+  method = "GET",
+  body?: object
+) {
+  return fetchJson<T>(buildUrl(`/workspaces/${workspaceId}/users/${userId}/${service}`), {
+    method,
+    headers: body ? { "Content-Type": "application/json" } : undefined,
+    body: body ? JSON.stringify(body) : undefined,
   });
 }

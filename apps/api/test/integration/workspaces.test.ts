@@ -8,7 +8,7 @@ const MASTER_KEY = "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
 async function requestJson(env: unknown, method: string, path: string, body?: unknown) {
   const headers = new Headers(body ? { "content-type": "application/json" } : undefined);
   headers.set("x-debug-user-email", "admin@example.com");
-  if (["POST", "PATCH", "DELETE"].includes(method)) {
+  if (["POST", "PATCH", "PUT", "DELETE"].includes(method)) {
     headers.set("origin", "https://ops.from-trees.com");
   }
 
@@ -157,6 +157,74 @@ describe("workspaces integration", () => {
       expect(fetchMock).toHaveBeenCalledOnce();
     } finally {
       vi.unstubAllGlobals();
+      await mf.dispose();
+    }
+  });
+  it("uses only the approved business and rejects a changed or disconnected scope", async () => {
+    const context = await createTestEnv();
+    if (!context) return;
+    const { env, db, mf } = context;
+    const start = "/workspaces/default";
+    try {
+      await db
+        .prepare(
+          `INSERT INTO users (workspace_id,user_id,name,email,workspace_admin)
+        VALUES ('default','admin','Admin','admin@example.com',1),
+               ('default','worker','Worker','worker@example.com',0)`
+        )
+        .run();
+      let approved = "business-a";
+      const service = vi.fn(async (input: URL, init?: RequestInit) => {
+        expect(input.searchParams.get("workspace")).toBe("default");
+        if (input.pathname === "/connection") {
+          return Response.json({ scopeId: approved, label: "Approved business" });
+        }
+        expect(input.pathname).toBe("/membership");
+        expect(input.searchParams.get("scope")).toBe("business-a");
+        expect(input.searchParams.get("email")).toBe("worker@example.com");
+        expect(input.searchParams.get("role")).toBe("designer");
+        expect(init?.method).toBe("PUT");
+        return Response.json({ role: "designer" });
+      });
+      const bindings = { ...env, CABINITRON_PROVISIONING: { fetch: service } };
+      expect(
+        (
+          await requestJson(bindings, "PUT", start + "/users/worker/cabinitron", {
+            role: "designer",
+          })
+        ).status
+      ).toBe(409);
+      expect(
+        (
+          await requestJson(bindings, "PUT", start + "/provisioning/cabinitron", {
+            business: "unauthorized",
+          })
+        ).status
+      ).toBe(200);
+      expect(
+        (
+          await requestJson(bindings, "PUT", start + "/users/worker/cabinitron", {
+            role: "designer",
+            email: "attacker@example.com",
+            business: "unauthorized",
+          })
+        ).status
+      ).toBe(200);
+      approved = "business-b";
+      expect((await requestJson(bindings, "PUT", start + "/provisioning/cabinitron")).status).toBe(
+        409
+      );
+      expect(
+        (
+          await requestJson(bindings, "PUT", start + "/users/worker/cabinitron", {
+            role: "designer",
+          })
+        ).status
+      ).toBe(409);
+      expect(
+        (await requestJson(bindings, "DELETE", start + "/provisioning/cabinitron")).status
+      ).toBe(200);
+    } finally {
       await mf.dispose();
     }
   });

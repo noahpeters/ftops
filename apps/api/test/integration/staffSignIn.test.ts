@@ -130,7 +130,7 @@ it("signs staff in through Custos or a workspace provider and scopes the private
   try {
     const db = await mf.getD1Database("DB", "api");
     await db.exec(
-      "CREATE TABLE users (workspace_id TEXT,email TEXT,workspace_admin INTEGER,system_admin INTEGER);"
+      "CREATE TABLE users (workspace_id TEXT,email TEXT,workspace_admin INTEGER,system_admin INTEGER, ops_enabled INTEGER NOT NULL DEFAULT 1);"
     );
     const enrollmentMigration = readFileSync("migrations/0048_custos_staff_links.sql", "utf8");
     for (const statement of enrollmentMigration.match(/\s*CREATE TRIGGER\b[\s\S]*?END;|[^;]+;/g) ??
@@ -138,7 +138,9 @@ it("signs staff in through Custos or a workspace provider and scopes the private
       await db.prepare(statement.trim()).run();
     }
     await db
-      .prepare("INSERT INTO users VALUES ('team_one', ?, 1, 1), ('team_two', ?, 0, 0)")
+      .prepare(
+        "INSERT INTO users (workspace_id,email,workspace_admin,system_admin) VALUES ('team_one', ?, 1, 1), ('team_two', ?, 0, 0)"
+      )
       .bind(email, email)
       .run();
     await db.exec("CREATE TABLE workspaces (id TEXT PRIMARY KEY, name TEXT);");
@@ -313,7 +315,12 @@ it("signs staff in through Custos or a workspace provider and scopes the private
       "INSERT INTO workspace_staff_sign_in(workspace_id, mode, revision) VALUES('team_two', 'custos', 'test') ON CONFLICT DO NOTHING"
     );
     const employee = "operator@example.com";
-    await db.prepare("INSERT INTO users VALUES ('team_two', ?, 1, 0)").bind(employee).run();
+    await db
+      .prepare(
+        "INSERT INTO users (workspace_id,email,workspace_admin,system_admin) VALUES ('team_two', ?, 1, 0)"
+      )
+      .bind(employee)
+      .run();
     async function nativeLogin(sub: string, verified: string, emailVerified = true) {
       tokenClaims = { sub, email: verified, email_verified: emailVerified };
       const flow = await follow(await post("/auth/sign-in", { email: verified, next: "/tasks" }));
@@ -344,7 +351,12 @@ it("signs staff in through Custos or a workspace provider and scopes the private
         .first()
     ).toBeNull();
     // A later membership with the same email cannot revive the old browser session.
-    await db.prepare("INSERT INTO users VALUES ('team_two', ?, 0, 0)").bind(employee).run();
+    await db
+      .prepare(
+        "INSERT INTO users (workspace_id,email,workspace_admin,system_admin) VALUES ('team_two', ?, 0, 0)"
+      )
+      .bind(employee)
+      .run();
     expect((await request("/api/me", { headers: staffHeaders })).status).toBe(401);
 
     await db.prepare("UPDATE users SET workspace_admin=1 WHERE email=?").bind(employee).run();

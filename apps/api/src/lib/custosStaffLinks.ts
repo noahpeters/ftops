@@ -15,7 +15,7 @@ export async function handleCustosStaffLink(request: Request, env: Env) {
     // so simultaneous callbacks cannot replace a previously verified link.
     await env.DB.prepare(
       `INSERT INTO custos_staff_links(subject, email)
-       SELECT ?, MIN(email) FROM users WHERE email = ? COLLATE NOCASE
+       SELECT ?, MIN(email) FROM users WHERE email = ? COLLATE NOCASE AND ops_enabled = 1
        HAVING COUNT(DISTINCT email) = 1
        ON CONFLICT DO NOTHING`
     )
@@ -27,7 +27,7 @@ export async function handleCustosStaffLink(request: Request, env: Env) {
 
   const link = await env.DB.prepare(
     `SELECT link.email FROM custos_staff_links link WHERE link.subject = ? AND EXISTS (
-       SELECT 1 FROM users WHERE users.email = link.email COLLATE BINARY
+       SELECT 1 FROM users WHERE users.email = link.email COLLATE BINARY AND users.ops_enabled = 1
      )`
   )
     .bind(subject)
