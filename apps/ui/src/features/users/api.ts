@@ -84,7 +84,10 @@ export type CustosAccess = {
   state: "none" | "invited" | "expired" | "setup_required" | "active" | "existing" | "revoked";
   link?: string;
 };
-export type MailboxAccess = { address: string; assigned: boolean; available: boolean };
+export type PersonalMailbox = {
+  address: string;
+  state: "unclaimed" | "active" | "revoked" | "conflict";
+};
 export type CabinitronAccess = { role: "admin" | "designer" | "owner" | null };
 
 export function serviceAccess<T>(

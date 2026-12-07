@@ -101,25 +101,15 @@ export async function provisionUser(
   if (approved?.scope_id !== connection.scope_id)
     return json({ error: "The service no longer approves this workspace connection." }, 409);
 
-  const url = internalUrl(
-    service,
-    service === "mail" ? "/assignments" : "/membership",
-    workspaceId
-  );
+  const url = internalUrl(service, service === "mail" ? "/personal" : "/membership", workspaceId);
   url.searchParams.set("scope", connection.scope_id);
   url.searchParams.set("email", target.email);
-  if (request.method !== "GET") {
-    const body = (await request.json().catch(() => null)) as {
-      mailbox?: unknown;
-      role?: unknown;
-    } | null;
-    if (service === "mail") {
-      if (typeof body?.mailbox !== "string") return badRequest("missing_mailbox");
-      url.searchParams.set("mailbox", body.mailbox);
-    } else if (request.method === "PUT") {
-      if (body?.role !== "admin" && body?.role !== "designer") return badRequest("invalid_role");
-      url.searchParams.set("role", body.role);
-    }
+  if (service === "mail") {
+    url.searchParams.set("user", userId);
+  } else if (request.method === "PUT") {
+    const body = (await request.json().catch(() => null)) as { role?: unknown } | null;
+    if (body?.role !== "admin" && body?.role !== "designer") return badRequest("invalid_role");
+    url.searchParams.set("role", body.role);
   }
   try {
     const response = await binding.fetch(url, { method: request.method });
