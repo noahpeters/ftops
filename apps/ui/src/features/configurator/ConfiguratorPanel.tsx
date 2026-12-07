@@ -1,14 +1,6 @@
+import { WorkspacePage } from "~/components/WorkspacePage";
 import { useEffect, useRef, useState } from "react";
-import {
-  Button,
-  DataTable,
-  Dialog,
-  Panel,
-  Select,
-  Status,
-  WorkspaceHeader,
-  type TableQuery,
-} from "@from-trees/ui";
+import { Button, DataTable, Dialog, Panel, Select, Status, type TableQuery } from "@from-trees/ui";
 import { buildUrl, fetchJson } from "../../lib/api";
 import stylex from "~/lib/stylex";
 import { styles } from "./styles";
@@ -217,29 +209,30 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
     : "—";
   const maxVisits = Math.max(1, ...(report?.daily.map((day) => day.visits) || []));
   return (
-    <section className={stylex(styles.dashboard)}>
-      <WorkspaceHeader
-        label="Storefront"
-        title="Cabinet configurator"
-        level={1}
-        metadata="See what people are designing—and what brings them here."
-      >
-        <Select
-          label="Period"
-          value={days}
-          onChange={(event) => {
-            setDays(Number(event.target.value));
-            setPage(0);
-          }}
-        >
-          <option value={7}>Last 7 days</option>
-          <option value={30}>Last 30 days</option>
-          <option value={90}>Last 90 days</option>
-        </Select>
-        <Button onPress={() => setReload((value) => value + 1)} isDisabled={loading}>
-          Refresh
-        </Button>
-      </WorkspaceHeader>
+    <WorkspacePage
+      label="Storefront"
+      title="Cabinet configurator"
+      metadata="See what people are designing—and what brings them here."
+      headerControls={
+        <>
+          <Select
+            label="Period"
+            value={days}
+            onChange={(event) => {
+              setDays(Number(event.target.value));
+              setPage(0);
+            }}
+          >
+            <option value={7}>Last 7 days</option>
+            <option value={30}>Last 30 days</option>
+            <option value={90}>Last 90 days</option>
+          </Select>
+          <Button onPress={() => setReload((value) => value + 1)} isDisabled={loading}>
+            Refresh
+          </Button>
+        </>
+      }
+    >
       {loading && <Status>Loading configurator activity…</Status>}
       {error && (
         <Panel title="Report unavailable">
@@ -519,6 +512,6 @@ export function ConfiguratorPanel({ canViewCostReport }: { canViewCostReport: bo
           </>
         )}
       </Dialog>
-    </section>
+    </WorkspacePage>
   );
 }

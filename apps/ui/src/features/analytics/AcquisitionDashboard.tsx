@@ -1,3 +1,4 @@
+import { WorkspacePage } from "~/components/WorkspacePage";
 import * as sx from "@stylexjs/stylex";
 import {
   Button,
@@ -6,7 +7,6 @@ import {
   SegmentedControl,
   Select,
   Status,
-  WorkspaceHeader,
   gap,
   layout,
   type TableColumn,
@@ -252,13 +252,12 @@ export function AcquisitionDashboard({
   }
 
   return (
-    <div className={stylex(layout.stack, gap.lg)}>
-      <WorkspaceHeader
-        label="Website analytics"
-        title="Website analytics"
-        metadata="from-trees.com"
-        level={1}
-      />
+    <WorkspacePage
+      bodyClassName={stylex(layout.stack, gap.lg)}
+      label="Website analytics"
+      title="Website analytics"
+      metadata="from-trees.com"
+    >
       {loadingAccess ? (
         <Status>Checking access…</Status>
       ) : (
@@ -364,6 +363,6 @@ export function AcquisitionDashboard({
           )}
         </>
       )}
-    </div>
+    </WorkspacePage>
   );
 }

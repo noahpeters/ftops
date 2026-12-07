@@ -1,8 +1,9 @@
 "use client";
 
+import { WorkspacePage } from "~/components/WorkspacePage";
 import { QuoSmsMappings } from "./QuoSmsMappings";
 import { color, metrics } from "@from-trees/ui/tokens.stylex";
-import { Button, Panel, Section, Select, Status, TextInput, WorkspaceHeader } from "@from-trees/ui";
+import { Button, Panel, Section, Select, Status, TextInput } from "@from-trees/ui";
 import { useNavigate } from "react-router";
 import { websiteAnalyticsPath } from "../analytics/model";
 import { useCallback, useEffect, useState } from "react";
@@ -37,9 +38,6 @@ const PROVIDERS = [
 const ENVIRONMENTS = ["sandbox", "production"];
 
 const styles = stylex.create({
-  panel: {
-    padding: { default: "24px 32px", "@media (max-width: 640px)": "12px 4px" },
-  },
   muted: {
     color: color.muted,
   },
@@ -306,8 +304,7 @@ export function IntegrationsPanel({
   }
 
   return (
-    <section className={stylex(styles.panel)}>
-      <WorkspaceHeader label="Integrations" title="Integrations" level={1} />
+    <WorkspacePage label="Integrations" title="Integrations">
       <p className={stylex(styles.muted)}>
         Webhook endpoints:
         <br />
@@ -667,6 +664,6 @@ export function IntegrationsPanel({
           </Section>
         ))}
       </Panel>
-    </section>
+    </WorkspacePage>
   );
 }

@@ -1,12 +1,6 @@
 import { color } from "@from-trees/ui/tokens.stylex";
 import stylex from "~/lib/stylex";
 export const styles = stylex.create({
-  dashboard: {
-    padding: { default: "32px", "@media (max-width: 540px)": "20px 14px" },
-    maxWidth: "1560px",
-    margin: "auto",
-    color: color.ink,
-  },
   intro: {
     color: color.muted,
     margin: "4px 0",

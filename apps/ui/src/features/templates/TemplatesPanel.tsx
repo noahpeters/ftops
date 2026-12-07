@@ -1,5 +1,8 @@
 "use client";
 
+import { WorkspacePage } from "~/components/WorkspacePage";
+import { InquirySettings } from "../customers/InquiryReplies";
+
 import { useCallback, useEffect, useMemo, useState } from "react";
 import stylex from "~/lib/stylex";
 import {
@@ -14,7 +17,6 @@ import {
   Switch,
   TextArea,
   TextInput,
-  WorkspaceHeader,
   type TableColumn,
   type TableQuery,
 } from "@from-trees/ui";
@@ -636,8 +638,8 @@ export function TemplatesPanel({
   }
 
   return (
-    <div className={stylex(styles.panel)}>
-      <WorkspaceHeader label="Templates" title="Templates" level={1} />
+    <WorkspacePage bodyClassName={stylex(styles.panel)} label="Templates" title="Templates">
+      {workspaceId && <InquirySettings key={workspaceId} workspace={workspaceId} />}
       <div className={stylex(styles.toolbar)}>
         <div className={stylex(styles.actions)}>
           <Button type="button" onPress={refreshTemplates} isDisabled={templatesLoading}>
@@ -1122,7 +1124,7 @@ export function TemplatesPanel({
           </Button>
         </div>
       </Dialog>
-    </div>
+    </WorkspacePage>
   );
 }
 

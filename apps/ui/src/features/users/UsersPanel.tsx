@@ -1,18 +1,9 @@
 "use client";
 
+import { WorkspacePage } from "~/components/WorkspacePage";
 import { color, metrics, space } from "@from-trees/ui/tokens.stylex";
 import { useCallback, useEffect, useMemo, useState } from "react";
-import {
-  Button,
-  Panel,
-  Section,
-  Status,
-  Switch,
-  TextInput,
-  WorkspaceHeader,
-  gap,
-  layout,
-} from "@from-trees/ui";
+import { Button, Panel, Section, Status, Switch, TextInput, gap, layout } from "@from-trees/ui";
 import stylex from "~/lib/stylex";
 import {
   createUser,
@@ -24,9 +15,6 @@ import {
 } from "./api";
 
 const styles = stylex.create({
-  panel: {
-    padding: { default: "24px 32px", "@media (max-width: 640px)": "12px 4px" },
-  },
   form: {
     display: "grid",
     gap: space.md,
@@ -194,18 +182,17 @@ export function UsersPanel({ workspaceId, canEditSystemAdmin = false }: Props): 
   }
 
   return (
-    <section className={stylex(styles.panel, layout.stack, gap.lg)}>
-      <WorkspaceHeader
-        label="Users"
-        title="Users"
-        level={1}
-        metadata={workspaceId ? `Workspace: ${workspaceId}` : "Select a workspace to manage users."}
-      >
+    <WorkspacePage
+      bodyClassName={stylex(layout.stack, gap.lg)}
+      label="Users"
+      title="Users"
+      metadata={workspaceId ? `Workspace: ${workspaceId}` : "Select a workspace to manage users."}
+      headerControls={
         <Button onPress={loadUsers} isDisabled={loading}>
           {loading ? "Refreshing..." : "Refresh"}
         </Button>
-      </WorkspaceHeader>
-
+      }
+    >
       {error && <Status tone="danger">{error}</Status>}
       {notice && <Status tone="success">{notice}</Status>}
       {loading && <Status>Loading users…</Status>}
@@ -309,6 +296,6 @@ export function UsersPanel({ workspaceId, canEditSystemAdmin = false }: Props): 
           </Section>
         ))}
       </Panel>
-    </section>
+    </WorkspacePage>
   );
 }

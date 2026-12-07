@@ -1,5 +1,6 @@
 "use client";
 
+import { WorkspacePage } from "~/components/WorkspacePage";
 import { useMemo, useRef, useState } from "react";
 import { useNavigate } from "react-router";
 import stylex from "~/lib/stylex";
@@ -11,7 +12,6 @@ import {
   SegmentedControl,
   Status,
   TextInput,
-  WorkspaceHeader,
   type TableColumn,
   type TableQuery,
 } from "@from-trees/ui";
@@ -289,14 +289,12 @@ export function DemoPanel(): JSX.Element {
   );
 
   return (
-    <div className={stylex(styles.panel)}>
-      <WorkspaceHeader
-        label="Demo"
-        title="Demo"
-        level={1}
-        metadata="Trigger example events via POST /events/test."
-      />
-
+    <WorkspacePage
+      bodyClassName={stylex(styles.panel)}
+      label="Demo"
+      title="Demo"
+      metadata="Trigger example events via POST /events/test."
+    >
       <div className={stylex(styles.controls)}>
         <ScenarioPicker
           scenarios={DEFAULT_SCENARIOS}
@@ -415,6 +413,6 @@ export function DemoPanel(): JSX.Element {
           }
         />
       </Panel>
-    </div>
+    </WorkspacePage>
   );
 }

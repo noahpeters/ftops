@@ -1,4 +1,5 @@
 "use client";
+import { WorkspacePage } from "~/components/WorkspacePage";
 import {
   CustomerDirectory,
   customerFirstResponseFilter,
@@ -7,7 +8,7 @@ import {
   customerStatuses,
 } from "./CustomerDirectory";
 import { CustomerSms } from "./CustomerSms";
-import { InquiryReplies } from "./InquiryReplies";
+import { InquiryReplies, UnmatchedInquiry } from "./InquiryReplies";
 import { CustomerQualification } from "./CustomerQualification";
 import {
   Badge,
@@ -26,7 +27,6 @@ import {
   Switch,
   TextArea,
   TextInput,
-  WorkspaceHeader,
   tablePageSizes,
   type TableQuery,
 } from "@from-trees/ui";
@@ -76,10 +76,6 @@ type NoteUpload = {
 };
 
 const styles = stylex.create({
-  panel: {
-    padding: { default: "24px 32px", "@media (max-width: 640px)": "12px 4px" },
-    minWidth: 0,
-  },
   titleRow: {
     display: "flex",
     justifyContent: "space-between",
@@ -199,6 +195,7 @@ export function CustomersPanel({
   const listRequestRef = useRef(0);
   const followUpStreamRef = useRef<EventSource | null>(null);
   const [params, setParams] = useSearchParams();
+  const inquiryId = params.get("inquiry");
   const location = useLocation();
   const initialStatusKey = initialStatuses.join(",");
   const query = useMemo<TableQuery>(() => {
@@ -897,8 +894,10 @@ export function CustomersPanel({
     };
   }
   return (
-    <section className={stylex(styles.panel)}>
-      <WorkspaceHeader label="Operations" title="Customers" level={1}>
+    <WorkspacePage
+      label="Operations"
+      title="Customers"
+      headerControls={
         <div className={stylex(styles.directoryActions)}>
           <Button
             icon="add"
@@ -913,7 +912,11 @@ export function CustomersPanel({
             Create customer
           </Button>
         </div>
-      </WorkspaceHeader>
+      }
+    >
+      {!customerId && workspaceId && inquiryId !== null && (
+        <UnmatchedInquiry workspace={workspaceId} id={inquiryId} />
+      )}
       {creatingCustomer && (
         <SidePanel
           title="Create customer"
@@ -1488,7 +1491,7 @@ export function CustomersPanel({
           )}
         </NavigableSidePanel>
       </div>
-    </section>
+    </WorkspacePage>
   );
 }
 function CustomerDetailGlimmer() {

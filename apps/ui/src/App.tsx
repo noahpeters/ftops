@@ -1,6 +1,6 @@
 "use client";
 
-import { InquirySettings, UnmatchedInquiry } from "./features/customers/InquiryReplies";
+import { WorkspacePage } from "~/components/WorkspacePage";
 import {
   Button,
   DataTable,
@@ -8,7 +8,6 @@ import {
   Status,
   Switch,
   TextArea,
-  WorkspaceHeader,
   type TableQuery,
   Icon,
   Select,
@@ -94,7 +93,7 @@ const styles = stylex.create({
     textDecoration: { default: "none", ":hover": "underline" },
     color: color.ink,
   },
-  panel: {
+  loadingPanel: {
     padding: { default: "24px 32px", "@media (max-width: 640px)": "12px 4px" },
   },
   previewLayout: {
@@ -788,7 +787,7 @@ export default function App(): JSX.Element {
             </div>
             <ServerStatus />
           </header>
-          <main className={stylex(styles.workspaceBody)}>
+          <main data-ftops-workspace className={stylex(styles.workspaceBody)}>
             <WorkspaceLayout
               title="Navigation"
               groups={navigation}
@@ -869,7 +868,7 @@ export function PlanPreviewRoute(): JSX.Element {
 
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -879,8 +878,7 @@ export function PlanPreviewRoute(): JSX.Element {
   }
 
   return (
-    <section className={stylex(styles.panel)}>
-      <WorkspaceHeader label="Operations" title="Plan Preview" level={1} />
+    <WorkspacePage label="Operations" title="Plan Preview">
       <div className={stylex(styles.previewLayout)}>
         <RecordSidebar
           selectedUri={recordUri}
@@ -1029,7 +1027,7 @@ export function PlanPreviewRoute(): JSX.Element {
           </div>
         </div>
       </div>
-    </section>
+    </WorkspacePage>
   );
 }
 
@@ -1073,7 +1071,7 @@ export function EventsRoute(): JSX.Element {
 
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -1083,8 +1081,7 @@ export function EventsRoute(): JSX.Element {
   }
 
   return (
-    <section className={stylex(styles.panel)}>
-      <WorkspaceHeader label="Operations" title="Events Viewer" level={1} />
+    <WorkspacePage label="Operations" title="Events Viewer">
       <div className={stylex(styles.actions)}>
         <Button type="button" onPress={refreshEvents} isDisabled={eventsLoading}>
           {eventsLoading ? "Refreshing..." : "Refresh"}
@@ -1245,7 +1242,7 @@ export function EventsRoute(): JSX.Element {
           </Panel>
         )}
       </Panel>
-    </section>
+    </WorkspacePage>
   );
 }
 
@@ -1253,7 +1250,7 @@ export function DemoRoute(): JSX.Element {
   const { actor, actorLoading } = useAppState();
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -1261,11 +1258,7 @@ export function DemoRoute(): JSX.Element {
   if (!actor?.isSystemAdmin) {
     return <NotAuthorized />;
   }
-  return (
-    <section className={stylex(styles.panel)}>
-      <DemoPanel />
-    </section>
-  );
+  return <DemoPanel />;
 }
 
 export function TemplatesRoute(): JSX.Element {
@@ -1279,7 +1272,7 @@ export function TemplatesRoute(): JSX.Element {
   );
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -1289,22 +1282,17 @@ export function TemplatesRoute(): JSX.Element {
   }
 
   return (
-    <section className={stylex(styles.panel)}>
-      {selectedWorkspaceId && (
-        <InquirySettings key={selectedWorkspaceId} workspace={selectedWorkspaceId} />
-      )}
-      <TemplatesPanel
-        workspaceId={selectedWorkspaceId}
-        selectedTemplateKeyOverride={selectedKey}
-        onSelectedTemplateKeyChange={(nextKey) => {
-          if (nextKey) {
-            navigate(`/templates/${encodeURIComponent(nextKey)}`);
-          } else {
-            navigate("/templates");
-          }
-        }}
-      />
-    </section>
+    <TemplatesPanel
+      workspaceId={selectedWorkspaceId}
+      selectedTemplateKeyOverride={selectedKey}
+      onSelectedTemplateKeyChange={(nextKey) => {
+        if (nextKey) {
+          navigate(`/templates/${encodeURIComponent(nextKey)}`);
+        } else {
+          navigate("/templates");
+        }
+      }}
+    />
   );
 }
 
@@ -1318,29 +1306,18 @@ export function CustomersRoute(): JSX.Element {
   );
   if (actorLoading)
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
   if (!isWorkspaceMember) return <NotAuthorized />;
   return (
-    <>
-      {!customerId &&
-        selectedWorkspaceId &&
-        typeof window !== "undefined" &&
-        new URLSearchParams(window.location.search).has("inquiry") && (
-          <UnmatchedInquiry
-            workspace={selectedWorkspaceId}
-            id={new URLSearchParams(window.location.search).get("inquiry")!}
-          />
-        )}
-      <CustomersPanel
-        workspaceId={selectedWorkspaceId}
-        customerId={customerId ? decodeURIComponent(customerId) : undefined}
-        initialStatuses={userPreferences.customer_status_filters ?? ["lead", "active"]}
-        onStatusesChange={(statuses) => updateUserPreference("customer_status_filters", statuses)}
-      />
-    </>
+    <CustomersPanel
+      workspaceId={selectedWorkspaceId}
+      customerId={customerId ? decodeURIComponent(customerId) : undefined}
+      initialStatuses={userPreferences.customer_status_filters ?? ["lead", "active"]}
+      onStatusesChange={(statuses) => updateUserPreference("customer_status_filters", statuses)}
+    />
   );
 }
 
@@ -1387,7 +1364,7 @@ export function ProjectsRoute(): JSX.Element {
 
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -1414,7 +1391,7 @@ export function TasksRoute(): JSX.Element {
   );
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -1434,7 +1411,7 @@ export function IntegrationsRoute(): JSX.Element {
   );
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -1459,7 +1436,7 @@ export function IngestRoute(): JSX.Element {
   );
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -1474,7 +1451,7 @@ export function WorkspacesRoute(): JSX.Element {
   const { selectedWorkspaceId, setSelectedWorkspaceId, actor, actorLoading } = useAppState();
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -1498,7 +1475,7 @@ export function UsersRoute(): JSX.Element {
   );
   if (actorLoading) {
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );
@@ -1521,10 +1498,9 @@ export function UsersRoute(): JSX.Element {
 
 function NotAuthorized(): JSX.Element {
   return (
-    <section className={stylex(styles.panel)}>
-      <WorkspaceHeader label="Access" title="Not authorized" level={1} />
+    <WorkspacePage label="Access" title="Not authorized">
       <p className={stylex(styles.metaText)}>Ask an admin for access to this section.</p>
-    </section>
+    </WorkspacePage>
   );
 }
 
@@ -1532,7 +1508,7 @@ export function ConfiguratorRoute(): JSX.Element {
   const { actor, actorLoading, chosenReportingWorkspace, workspaceLoading } = useAppState();
   if (actorLoading || workspaceLoading)
     return (
-      <section className={stylex(styles.panel)}>
+      <section className={stylex(styles.loadingPanel)}>
         <Status>Loading…</Status>
       </section>
     );

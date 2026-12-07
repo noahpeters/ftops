@@ -1,3 +1,13 @@
+/* Override the navigation shell’s responsive content padding for FTOPS pages. */
+[data-ftops-workspace] [role="region"][aria-label="Workspace content"] {
+  padding: 0 !important;
+}
+
+/* Keep the first paragraph aligned with the page body when it follows a header. */
+[data-workspace-page-body] > p:first-child {
+  margin-block-start: 0;
+}
+
 /* Shared controls own their visual styling. */
 [data-inquiry-form] {
   margin-block: 1rem;
