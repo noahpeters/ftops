@@ -252,10 +252,22 @@ it("signs staff in through Custos or a workspace provider and scopes the private
       .getSetCookie()
       .find((entry) => entry.startsWith("__Host-ftops-session="))!;
     expect(Number(/Max-Age=(\d+)/.exec(nativeCookie)?.[1])).toBeLessThanOrEqual(604740);
-    const nativeActor = await (
-      await request("/api/me", { headers: cookies(signed, "__Host-ftops-session") })
-    ).json();
+    const nativeHeaders = cookies(signed, "__Host-ftops-session");
+    const nativeActor = await (await request("/api/me", { headers: nativeHeaders })).json();
     expect(nativeActor).toMatchObject({ email, isSystemAdmin: false, workspaceIds: ["team_two"] });
+    expect((await post("/api/workspaces", {}, nativeHeaders)).status).toBe(403);
+
+    await db.exec("UPDATE users SET system_admin=1 WHERE workspace_id='team_two'");
+    expect(await (await request("/api/me", { headers: nativeHeaders })).json()).toMatchObject({
+      email,
+      isSystemAdmin: true,
+      workspaceIds: ["team_two"],
+    });
+    expect((await post("/api/workspaces", {}, nativeHeaders)).status).toBe(400);
+
+    await db.exec("UPDATE users SET ops_enabled=0 WHERE workspace_id='team_two'");
+    expect((await request("/api/me", { headers: nativeHeaders })).status).toBe(403);
+    await db.exec("UPDATE users SET ops_enabled=1, system_admin=0 WHERE workspace_id='team_two'");
 
     await db.exec("DELETE FROM workspaces WHERE id='team_two'");
     const single = await follow(await post("/auth/sign-in", { email, next: "/tasks" }));
@@ -278,6 +290,7 @@ it("signs staff in through Custos or a workspace provider and scopes the private
         .split(";")[0],
       "x-ftops-staff-workspace": "team_two",
       "x-ftops-staff-email": "spoof@example.com",
+      "x-ftops-staff-native": "true",
     };
     const actor = await (await request("/api/me", { headers })).json();
     expect(actor).toMatchObject({

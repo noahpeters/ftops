@@ -49,7 +49,8 @@ export async function getActor(env: Env, request: Request): Promise<Actor | null
   const workspaceAdminIds = results
     .filter((row) => Boolean(row.workspace_admin || (staff?.native && row.system_admin)))
     .map((row) => row.workspace_id);
-  const isSystemAdmin = !scope && results.some((row) => Boolean(row.system_admin));
+  const isSystemAdmin =
+    (!scope || staff?.native === true) && results.some((row) => Boolean(row.system_admin));
 
   return {
     email,
