@@ -68,6 +68,39 @@ describe("ops api proxy allowlist", () => {
   });
 
   it.each([
+    ["GET", "/workspaces/ws_123/provisioning/mail", 200],
+    ["PUT", "/workspaces/ws_123/provisioning/cabinitron", 200],
+    ["DELETE", "/workspaces/ws_123/provisioning/mail", 200],
+    ["POST", "/workspaces/ws_123/users/user_1/custos", 200],
+    ["DELETE", "/workspaces/ws_123/users/user_1/custos", 200],
+    ["PUT", "/workspaces/ws_123/users/user_1/mail", 200],
+    ["GET", "/workspaces/ws_123/users/user_1/cabinitron", 200],
+    ["PUT", "/workspaces/ws_123/users/user_1/custos", 403],
+    ["POST", "/workspaces/ws_123/provisioning/mail", 403],
+    ["GET", "/workspaces/ws_123/provisioning/other", 403],
+  ])("scopes native staff provisioning %s %s", async (method, path, status) => {
+    const fetch = vi.fn(async (_request: Request) => new Response("ok"));
+    const env = { STAFF_API: { fetch } } as unknown as ApiProxyEnv;
+    const response = await handleApiProxyRequest(
+      new Request("https://ops.from-trees.com/api" + path, {
+        method,
+        headers: { origin: "https://ops.from-trees.com", "x-ftops-staff-workspace": "spoofed" },
+      }),
+      env,
+      { email: "admin@example.test", workspaceId: "ws_123", native: true }
+    );
+    expect(response.status).toBe(status);
+    if (status === 200) {
+      const forwarded = fetch.mock.calls[0][0];
+      expect(new URL(forwarded.url).pathname).toBe(path);
+      expect(forwarded.headers.get("x-ftops-staff-workspace")).toBe("ws_123");
+      expect(forwarded.headers.get("x-ftops-staff-email")).toBe("admin@example.test");
+    } else {
+      expect(fetch).not.toHaveBeenCalled();
+    }
+  });
+
+  it.each([
     ["GET", "/api/configurator/cost-report?slug=aaaaaaaa&revision=1"],
     ["GET", "/api/customers?workspaceId=ws_123"],
     ["POST", "/api/customers"],

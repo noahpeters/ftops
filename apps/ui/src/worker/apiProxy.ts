@@ -100,6 +100,18 @@ const ALLOWLIST: AllowlistEntry[] = [
   { methods: new Set(["GET", "POST"]), pattern: /^\/workspaces$/ },
   { methods: new Set(["GET", "PATCH", "DELETE"]), pattern: /^\/workspaces\/[^/]+$/ },
   { methods: new Set(["GET", "PUT"]), pattern: /^\/workspaces\/[^/]+\/staff-sign-in$/ },
+  {
+    methods: new Set(["GET", "PUT", "DELETE"]),
+    pattern: /^\/workspaces\/[^/]+\/provisioning\/(?:cabinitron|mail)$/,
+  },
+  {
+    methods: new Set(["GET", "PUT", "DELETE"]),
+    pattern: /^\/workspaces\/[^/]+\/users\/[^/]+\/(?:cabinitron|mail)$/,
+  },
+  {
+    methods: new Set(["GET", "POST", "DELETE"]),
+    pattern: /^\/workspaces\/[^/]+\/users\/[^/]+\/custos$/,
+  },
   { methods: new Set(["GET"]), pattern: /^\/workspaces\/[^/]+\/users$/ },
   { methods: new Set(["POST"]), pattern: /^\/workspaces\/[^/]+\/users$/ },
   { methods: new Set(["PATCH", "DELETE"]), pattern: /^\/workspaces\/[^/]+\/users\/[^/]+$/ },
