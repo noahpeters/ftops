@@ -26,7 +26,7 @@ import {
   updateUser,
   type CabinitronAccess,
   type CustosAccess,
-  type MailboxAccess,
+  type PersonalMailbox,
   type WorkspaceUser,
 } from "./api";
 import type { FetchJsonResult } from "~/lib/api";
@@ -116,7 +116,7 @@ function ServiceStatus({ busy, error }: { busy: boolean; error: string }) {
   return busy ? <Status>Checking access…</Status> : null;
 }
 
-function CustosSection({ user }: { user: WorkspaceUser }) {
+function CustosSection({ user, mailboxReady }: { user: WorkspaceUser; mailboxReady: boolean }) {
   const custos = useUserService<CustosAccess>(user, "custos");
   const [link, setLink] = useState("");
   const value = custos.value;
@@ -130,7 +130,7 @@ function CustosSection({ user }: { user: WorkspaceUser }) {
       <ServiceStatus {...custos} />
       {value && <p>{custosLabels[value.state]}</p>}
       {value && ["none", "invited", "expired", "revoked"].includes(value.state) && (
-        <Button isDisabled={custos.busy} onPress={() => void change("POST")}>
+        <Button isDisabled={custos.busy || !mailboxReady} onPress={() => void change("POST")}>
           {value.state === "none" ? "Generate setup link" : "Generate new setup link"}
         </Button>
       )}
@@ -181,23 +181,26 @@ function CabinitronSection({ user }: { user: WorkspaceUser }) {
   );
 }
 
-function MailSection({ user }: { user: WorkspaceUser }) {
-  const mail = useUserService<{ mailboxes: MailboxAccess[] }>(user, "mail");
+function MailSection({ mail }: { mail: ReturnType<typeof useUserService<PersonalMailbox>> }) {
   return (
-    <Section title="Mail">
+    <Section title="Personal mailbox">
       <ServiceStatus {...mail} />
-      {mail.value?.mailboxes.length === 0 && <p>No mailboxes delegated to this workspace.</p>}
-      {mail.value?.mailboxes.map((mailbox) => (
-        <Switch
-          key={mailbox.address}
-          label={mailbox.address}
-          selected={mailbox.assigned}
-          disabled={mail.busy || (!mailbox.available && !mailbox.assigned)}
-          onChange={(checked) =>
-            void mail.update(checked ? "PUT" : "DELETE", { mailbox: mailbox.address })
-          }
-        />
-      ))}
+      {mail.value?.state === "conflict" && (
+        <Status tone="danger">This address is already in use.</Status>
+      )}
+      {mail.value?.state === "active" && (
+        <>
+          <p>{mail.value.address} is ready for Custos onboarding.</p>
+          <Button isDisabled={mail.busy} onPress={() => void mail.update("DELETE")}>
+            Revoke mailbox access
+          </Button>
+        </>
+      )}
+      {mail.value && (mail.value.state === "unclaimed" || mail.value.state === "revoked") && (
+        <Button isDisabled={mail.busy} onPress={() => void mail.update("PUT")}>
+          {mail.value.state === "revoked" ? "Restore mailbox access" : "Provision personal mailbox"}
+        </Button>
+      )}
     </Section>
   );
 }
@@ -213,6 +216,7 @@ function UserCard({
   onChange: (user: WorkspaceUser) => void;
   canEditSystemAdmin: boolean;
 }) {
+  const mail = useUserService<PersonalMailbox>(user, "mail");
   const [name, setName] = useState(user.name);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -292,9 +296,9 @@ function UserCard({
             Send today’s summary
           </Button>
         </Section>
-        <CustosSection user={user} />
+        <MailSection mail={mail} />
+        <CustosSection user={user} mailboxReady={mail.value?.state === "active"} />
         <CabinitronSection user={user} />
-        <MailSection user={user} />
       </div>
     </SidePanel>
   );

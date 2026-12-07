@@ -1,3 +1,4 @@
+import { provisionUser } from "./serviceProvisioning";
 import { forbidden, json, methodNotAllowed, notFound } from "../lib/http";
 import type { Env } from "../lib/types";
 
@@ -18,6 +19,23 @@ export async function manageCustosAccess(
   if (!target) return notFound("User not found");
   if (request.method === "DELETE" && target.email.toLowerCase() === actorEmail.toLowerCase())
     return forbidden("cannot_revoke_own_access");
+  if (request.method === "POST") {
+    const mailbox = await provisionUser(
+      new Request(request.url, { method: "GET" }),
+      env,
+      workspaceId,
+      userId,
+      "mail"
+    );
+    const current = mailbox.ok
+      ? ((await mailbox.json().catch(() => null)) as { address?: string; state?: string } | null)
+      : null;
+    if (current?.state !== "active" || current.address !== target.email.toLowerCase())
+      return json(
+        { error: "Provision this user's personal mailbox before issuing a setup link." },
+        409
+      );
+  }
   const url = new URL("https://custos.internal/invitations");
   url.searchParams.set("email", target.email);
   url.searchParams.set("workspace", workspaceId);

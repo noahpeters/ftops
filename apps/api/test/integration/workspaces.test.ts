@@ -228,4 +228,63 @@ describe("workspaces integration", () => {
       await mf.dispose();
     }
   });
+  it("requires the selected user's personal work mailbox before issuing a Custos invitation", async () => {
+    const context = await createTestEnv();
+    if (!context) return;
+    const { env, db, mf } = context;
+    const base = "/workspaces/default";
+    const address = "employee@from-trees.com";
+    try {
+      await db
+        .prepare(
+          `INSERT INTO users(workspace_id,user_id,name,email,workspace_admin)
+        VALUES ('default','admin','Admin','admin@example.com',1), ('default','employee','Employee',?,0)`
+        )
+        .bind(address)
+        .run();
+      let active = false;
+      const mail = vi.fn(async (url: URL, init?: RequestInit) => {
+        if (url.pathname === "/connection")
+          return Response.json({ scopeId: "default", label: "Mail" });
+        expect(url.pathname).toBe("/personal");
+        expect(url.searchParams.get("workspace")).toBe("default");
+        expect(url.searchParams.get("user")).toBe("employee");
+        expect(url.searchParams.get("email")).toBe(address);
+        expect(url.searchParams.has("mailbox")).toBe(false);
+        if (init?.method === "PUT") active = true;
+        return Response.json({ address, state: active ? "active" : "unclaimed" });
+      });
+      const custos = vi.fn(async (url: URL, init?: RequestInit) => {
+        expect(url.searchParams.get("workspace")).toBe("default");
+        expect(url.searchParams.get("email")).toBe(address);
+        expect(init?.method).toBe("POST");
+        return Response.json({ state: "invited" }, { status: 201 });
+      });
+      const bindings = {
+        ...env,
+        MAIL_PROVISIONING: { fetch: mail },
+        CUSTOS_PROVISIONING: { fetch: custos },
+        STAFF_PROVISIONING_WORKSPACE_ID: "default",
+      };
+      expect((await requestJson(bindings, "PUT", base + "/provisioning/mail")).status).toBe(200);
+      expect((await requestJson(bindings, "POST", base + "/users/employee/custos")).status).toBe(
+        409
+      );
+      expect(custos).not.toHaveBeenCalled();
+      expect(
+        (
+          await requestJson(bindings, "PUT", base + "/users/employee/mail", {
+            mailbox: "unmatched@from-trees.com",
+            email: "other@from-trees.com",
+          })
+        ).status
+      ).toBe(200);
+      expect((await requestJson(bindings, "POST", base + "/users/employee/custos")).status).toBe(
+        201
+      );
+      expect(custos).toHaveBeenCalledOnce();
+    } finally {
+      await mf.dispose();
+    }
+  });
 });
