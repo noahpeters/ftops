@@ -1,10 +1,13 @@
 import {
+  Button,
   DataTable,
   tableQueryKey,
   type TableColumn,
   type TableFilter,
   type TableQuery,
 } from "@from-trees/ui";
+import { space } from "@from-trees/ui/tokens.stylex";
+import stylex from "~/lib/stylex";
 import type { CustomerPage, CustomerSummary } from "./api";
 import { formatPhoneNumber } from "../../lib/formatPhoneNumber";
 
@@ -36,19 +39,14 @@ export function customerStatuses(query: TableQuery): string[] {
   return filter?.operator === "in" ? filter.value : [];
 }
 
-const firstResponseFilter = {
-  id: "needsFirstResponse",
-  label: "Needs first response",
-  operators: ["eq"],
-  options: [
-    { value: "1", label: "Yes" },
-    { value: "0", label: "No" },
-  ],
-} satisfies TableFilter;
+const firstResponseLabel = "Needs first response";
+const styles = stylex.create({
+  filterRow: { marginBottom: space.md },
+});
 
-export function customerFirstResponseFilter(query: TableQuery): string | undefined {
+export function customerFirstResponseFilter(query: TableQuery): "1" | undefined {
   const filter = query.filters.needsFirstResponse;
-  return filter?.operator === "eq" ? filter.value : undefined;
+  return filter?.operator === "eq" && filter.value === "1" ? "1" : undefined;
 }
 
 const statusLabels = new Map(
@@ -81,7 +79,7 @@ const columns = [
   },
   {
     id: "first_response",
-    label: firstResponseFilter.label,
+    label: firstResponseLabel,
     kind: "text",
     value: (row) => (row.needs_first_response ? "Yes" : "No"),
   },
@@ -199,8 +197,26 @@ export function CustomerDirectory({
   onRetry: () => void;
   onOpen: (row: CustomerSummary, mode?: "activity" | "qualification") => void;
 }) {
+  const needsFirstResponse = customerFirstResponseFilter(query) === "1";
+
+  function toggleFirstResponse() {
+    const filters = { ...query.filters };
+    if (needsFirstResponse) delete filters.needsFirstResponse;
+    else filters.needsFirstResponse = { operator: "eq", value: "1" };
+    onChange({ ...query, filters, page: 1 });
+  }
+
   return (
     <>
+      <div className={stylex(styles.filterRow)}>
+        <Button
+          aria-pressed={needsFirstResponse}
+          variant={needsFirstResponse ? "primary" : "secondary"}
+          onPress={toggleFirstResponse}
+        >
+          {firstResponseLabel}
+        </Button>
+      </div>
       <DataTable
         label="customers"
         columns={sortableColumns}
@@ -211,7 +227,7 @@ export function CustomerDirectory({
         loading={loading}
         error={error}
         onRetry={onRetry}
-        filters={[customerStatusFilter, firstResponseFilter]}
+        filters={[customerStatusFilter]}
         getRowId={(row) => row.id}
         getRowLabel={(row) => row.display_name}
         onOpenRow={onOpen}
