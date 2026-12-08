@@ -209,9 +209,8 @@ export function CustomersPanel({
         : 1;
     const filters: TableQuery["filters"] = {};
     if (initialStatusKey) filters.status = { operator: "in", value: initialStatusKey.split(",") };
-    const firstResponse = params.get("needsFirstResponse");
-    if (firstResponse === "1" || firstResponse === "0")
-      filters.needsFirstResponse = { operator: "eq", value: firstResponse };
+    if (params.get("needsFirstResponse") === "1")
+      filters.needsFirstResponse = { operator: "eq", value: "1" };
     return {
       search: (params.get("q") ?? "").slice(0, 200),
       filters,
