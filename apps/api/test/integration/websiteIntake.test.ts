@@ -158,20 +158,10 @@ describe("website intake", () => {
     const ctx = {
       waitUntil: (job: Promise<unknown>) => jobs.push(job),
     } as unknown as ExecutionContext;
-    env.INQUIRY_SENDER_DOMAIN_IDS = JSON.stringify({ "example.test": "domain-test" });
-    const mail = vi.fn(async (url: string) =>
-      url.includes("/domains/")
-        ? Response.json({
-            name: "example.test",
-            status: "verified",
-            capabilities: { sending: "enabled" },
-            records: [
-              { record: "DKIM", status: "verified" },
-              { record: "SPF", status: "verified" },
-            ],
-          })
-        : Response.json({ id: "test-receipt" })
-    );
+    const mail = vi.fn(async (url: string, _options: RequestInit) => {
+      expect(url).toBe("https://api.resend.com/emails");
+      return Response.json({ id: "test-receipt" });
+    });
     vi.stubGlobal("fetch", mail);
     const api = (path: string, body?: unknown, member = "admin") =>
       handleApiProxyRequest(
@@ -283,9 +273,9 @@ describe("website intake", () => {
         .first<string>("customer_id");
       expect(mail).toHaveBeenCalledTimes(1);
       const emails = () =>
-        mail.mock.calls
-          .filter((call) => !String(call[0]).includes("/domains/"))
-          .map((call) => JSON.parse((call as unknown as [string, RequestInit])[1].body as string));
+        mail.mock.calls.map((call) =>
+          JSON.parse((call as unknown as [string, RequestInit])[1].body as string)
+        );
       expect(emails()[0].text).toContain(
         "/customers/" + customer + "?inquiry=" + receipt.submissionId
       );
@@ -372,9 +362,7 @@ describe("website intake", () => {
       const responses = await Promise.all([send(cc), send(cc)]);
       expect(responses.map((response) => response.status)).toEqual([202, 202]);
       await Promise.all(jobs);
-      expect(mail.mock.calls.filter((call) => !String(call[0]).includes("/domains/"))).toHaveLength(
-        2
-      );
+      expect(mail).toHaveBeenCalledTimes(2);
       expect(emails()[1]).toMatchObject({
         to: "person@example.com",
         from: "staff@example.test",
@@ -388,7 +376,51 @@ describe("website intake", () => {
         ],
       });
       expect(emails()[1].attachments[0].content).toHaveLength(Math.ceil(guideBytes / 3) * 4);
-      const [sent] = (await (await api("customer/" + customer)).json()) as unknown[];
+      // A different authenticated member can respond to another inquiry on the same domain.
+      await db
+        .prepare(
+          `INSERT INTO website_submissions
+        SELECT 'second-submission',workspace_id,integration_id,'second-event',email,fields_json,raw_payload,received_at,customer_id,contact_id,reconciliation_status
+        FROM website_submissions WHERE id=?`
+        )
+        .bind(receipt.submissionId)
+        .run();
+      const failureLog = vi.spyOn(console, "error").mockImplementation(() => {});
+      mail.mockImplementationOnce(async (url: string) => {
+        expect(url).toBe("https://api.resend.com/emails");
+        return Response.json({ message: "secret provider details" }, { status: 403 });
+      });
+      const second = await api(
+        "send/second-submission",
+        {
+          subject: "Second reply",
+          text: "Hello",
+          files: [],
+          from: "spoof@example.test",
+        },
+        "admin"
+      );
+      expect(second.status).toBe(202);
+      await Promise.all(jobs);
+      expect(emails()[2].from).toBe("admin@example.test");
+      expect(failureLog).toHaveBeenCalledWith("inquiry_email_pending", {
+        submissionId: "second-submission",
+        kind: "reply",
+        reason: "provider_403",
+      });
+      expect(JSON.stringify(failureLog.mock.calls)).not.toContain("secret provider details");
+      expect(
+        await db
+          .prepare(
+            "SELECT state FROM inquiry_mail WHERE submission_id='second-submission' AND kind='reply'"
+          )
+          .first("state")
+      ).toBe("pending");
+      failureLog.mockRestore();
+
+      const sent = ((await (await api("customer/" + customer)).json()) as { id: string }[]).find(
+        (entry) => entry.id === receipt.submissionId
+      );
       expect(sent).toMatchObject({
         state: "sent",
         from: "staff@example.test",

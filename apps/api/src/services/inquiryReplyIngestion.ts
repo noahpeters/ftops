@@ -1,7 +1,7 @@
 import type { Env } from "../lib/types";
 import { sha256Hex } from "../lib/hash";
 import { parseEmailFromR2, uploadStreamToR2, type StreamedEmail } from "./streamingMime";
-import { inquiryReplyDomain, requireAuthorizedInquirySender } from "./inquirySender";
+import { inquiryReplyDomain } from "./inquirySender";
 
 type Route = {
   token: string;
@@ -221,7 +221,6 @@ export async function processInquiryReply(env: Env, id: string) {
         .run();
       return;
     }
-    await requireAuthorizedInquirySender(env, route.recipient);
     await env.DB.prepare(
       "UPDATE inquiry_reply_receipts SET first_send=coalesce(first_send,?) WHERE id=?"
     )
@@ -263,7 +262,7 @@ export async function processInquiryReply(env: Env, id: string) {
       }),
       signal: AbortSignal.timeout(15000),
     });
-    if (!response.ok) throw Error("forward_provider_rejected");
+    if (!response.ok) throw Error(`forward_provider_${response.status}`);
     const receipt = (await response.json()) as { id?: string };
     if (!receipt.id) throw Error("forward_receipt_missing");
     await env.DB.prepare(
@@ -273,7 +272,7 @@ export async function processInquiryReply(env: Env, id: string) {
       .run();
   } catch (error) {
     const reason =
-      error instanceof Error && /^[a-z_]+$/.test(error.message)
+      error instanceof Error && /^[a-z_0-9]+$/.test(error.message)
         ? error.message
         : "reply_processing_failed";
     console.error("inquiry_reply_retry", { receiptId: id, reason });

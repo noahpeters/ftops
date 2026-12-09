@@ -1,8 +1,4 @@
-import {
-  inquiryReplyDomain,
-  requireAuthorizedInquirySender,
-  validEmail,
-} from "../services/inquirySender";
+import { inquiryReplyDomain, validEmail } from "../services/inquirySender";
 import { canAccessWorkspace, canAdminWorkspace, requireActor } from "../lib/access";
 import { badRequest, forbidden, json, notFound, methodNotAllowed } from "../lib/http";
 import type { SegmentHandler } from "../lib/router";
@@ -315,13 +311,6 @@ export const handleInquiryReplies: SegmentHandler = async (
     const existing = await findReply();
     if (existing) return response(existing);
 
-    try {
-      await requireAuthorizedInquirySender(env, replyTo);
-    } catch {
-      return badRequest(
-        "Your email is not authorized for inquiry delivery. Verify its sending domain with the email provider."
-      );
-    }
     const routeToken = crypto.randomUUID().replaceAll("-", "");
     await db
       .prepare(

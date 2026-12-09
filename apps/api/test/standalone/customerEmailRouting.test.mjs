@@ -112,7 +112,6 @@ function setup() {
     R2_CUSTOMER_EMAILS_BUCKET: bucket(),
     R2_TASK_FILES_BUCKET: bucket(),
     RESEND_API_KEY: "test-only",
-    INQUIRY_SENDER_DOMAIN_IDS: JSON.stringify({ "one.staff.com": "one", "two.staff.com": "two" }),
   };
   for (const w of ["one", "two"]) {
     sql
