@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { once } from "node:events";
 import { Readable } from "node:stream";
 import { MailParser, type AttachmentStream, type Headers, type MessageText } from "mailparser";
@@ -36,8 +37,7 @@ export async function uploadStreamToR2(
 ) {
   const upload = await bucket.createMultipartUpload(storageKey, options);
   const uploadedParts: R2UploadedPart[] = [];
-  const digestStream = new crypto.DigestStream("SHA-256");
-  const digestWriter = digestStream.getWriter();
+  const digest = createHash("sha256");
   const reader = source.getReader();
   let pending: Uint8Array[] = [];
   let pendingBytes = 0;
@@ -48,7 +48,7 @@ export async function uploadStreamToR2(
       if (done) break;
       const chunk = value instanceof Uint8Array ? value : new Uint8Array(value);
       totalBytes += chunk.byteLength;
-      await digestWriter.write(chunk);
+      digest.update(chunk);
       pending.push(chunk);
       pendingBytes += chunk.byteLength;
       while (pendingBytes >= MULTIPART_PART_BYTES) {
@@ -66,16 +66,15 @@ export async function uploadStreamToR2(
         await upload.uploadPart(uploadedParts.length + 1, concatBytes(pending, pendingBytes))
       );
     }
-    await digestWriter.close();
+
     if (uploadedParts.length === 0) throw new Error("email_size_invalid");
     const object = await upload.complete(uploadedParts);
     return {
       object,
       size: totalBytes,
-      sha256: bytesToHex(new Uint8Array(await digestStream.digest)),
+      sha256: digest.digest("hex"),
     };
   } catch (error) {
-    await digestWriter.abort(error).catch(() => undefined);
     await upload.abort().catch(() => undefined);
     throw error;
   } finally {
@@ -146,6 +145,7 @@ async function parseEmailStream(
 
   const completed = once(parser, "end");
   const failed = once(parser, "error").then(([error]) => Promise.reject(error));
+  source.on("error", (error) => parser.destroy(error));
   source.pipe(parser);
   await Promise.race([completed, failed]);
   await Promise.all(attachmentTasks);
@@ -227,10 +227,6 @@ function concatBytes(chunks: Uint8Array[], totalBytes: number) {
     offset += chunk.byteLength;
   }
   return combined;
-}
-
-function bytesToHex(bytes: Uint8Array) {
-  return [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
 function headerString(headers: Headers, name: string) {
