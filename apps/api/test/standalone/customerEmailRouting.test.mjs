@@ -16,6 +16,7 @@ await build({
   entryPoints: [
     join(root, "src/services/customerEmailRouting.ts"),
     join(root, "src/services/emailAuthentication.ts"),
+    join(root, "src/services/correspondence.ts"),
   ],
   bundle: true,
   platform: "node",
@@ -30,7 +31,7 @@ await build({
           namespace: "fixture",
         }));
         b.onLoad({ filter: /.*/, namespace: "fixture" }, () => ({
-          contents: `export async function parseEmailFromR2(bucket,key) { return bucket.fixtures.get(key); }`,
+          contents: `export async function uploadStreamToR2(){} export async function parseEmailFromR2(bucket,key) { return bucket.fixtures.get(key); }`,
           loader: "js",
         }));
       },
@@ -42,6 +43,7 @@ const {
   retryCustomerEmailDeliveries: deliver,
   resolveEmailRecipient: resolveRecipient,
 } = await import(pathToFileURL(join(temp, "customerEmailRouting.js")));
+const { retryFiles } = await import(pathToFileURL(join(temp, "correspondence.js")));
 const { hasCloudflareDmarc } = await import(pathToFileURL(join(temp, "emailAuthentication.js")));
 process.on("exit", () => rmSync(temp, { recursive: true, force: true }));
 
@@ -255,7 +257,7 @@ test("both staff can reply; destinations ignore client headers; notes, attachmen
         ["to", "attacker@evil.com"],
       ],
     });
-  const notes = sql.prepare("SELECT * FROM customer_activities").all();
+  const notes = sql.prepare("SELECT * FROM customer_activities WHERE created_by IS NOT NULL").all();
   assert.equal(notes.length, 2);
   for (const n of notes) {
     assert.equal(n.customer_id, "onecustomer-a");
@@ -280,7 +282,7 @@ test("both staff can reply; destinations ignore client headers; notes, attachmen
   }
   await receive("customer-followup", "one", "customer-a@client.com", { conversation: c.id });
   assert.equal(count(sql, "customer_email_conversations"), 1);
-  assert.equal(count(sql, "customer_activities"), 2);
+  assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), 2);
   assert.equal(count(sql, "customer_email_deliveries"), 6);
   sql.close();
 });
@@ -300,7 +302,7 @@ test("rejects guessed tokens, changed domains, unauthorized staff and other cust
   await assert.rejects(
     resolveRecipient(env, `reply+${c.id}@one.example.com`, "alice@one.staff.com")
   );
-  assert.equal(count(sql, "customer_activities"), 0);
+  assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), 0);
   sql.close();
 });
 
@@ -317,7 +319,7 @@ test("repeated events and redelivery with the same Message-ID create one note an
     messageId: "<reply@staff.com>",
     text: "Different raw envelope",
   });
-  assert.equal(count(sql, "customer_activities"), 1);
+  assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), 1);
   assert.equal(
     sql
       .prepare(
@@ -380,7 +382,7 @@ test("provider failure retries immutable payload and idempotency key without dup
         .get().state,
       "sent"
     );
-    assert.equal(count(sql, "customer_activities"), 1);
+    assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), 1);
   } finally {
     globalThis.fetch = originalFetch;
     sql.close();
@@ -448,35 +450,36 @@ test("rejects loops and absent or forged authentication evidence before notes or
     }),
     /email_sender_authentication_failed/
   );
-  assert.equal(count(sql, "customer_activities"), 0);
+  assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), 0);
   assert.equal(count(sql, "customer_email_deliveries"), 2);
   sql.close();
 });
 
-test("missing attachment fails observably before committing notes and retries once restored", async () => {
+test("missing attachment leaves a durable note and retries independently", async () => {
   const { env, sql, receive } = setup();
   const c = await receive("original", "one", "customer-a@client.com");
   const attachment = fixtureAttachment(env);
   const bytes = env.R2_CUSTOMER_EMAILS_BUCKET.objects.get(attachment.storageKey);
   env.R2_CUSTOMER_EMAILS_BUCKET.objects.delete(attachment.storageKey);
-  await assert.rejects(
-    receive("reply", "one", "alice@one.staff.com", {
-      conversation: c.id,
-      attachments: [attachment],
-    }),
-    /email_attachment_source_not_found/
-  );
-  assert.equal(count(sql, "customer_activities"), 0);
+  await receive("reply", "one", "alice@one.staff.com", {
+    conversation: c.id,
+    attachments: [attachment],
+  });
+  assert.equal(count(sql, "customer_activities"), 2);
   assert.equal(count(sql, "customer_note_files"), 0);
-  assert.equal(count(sql, "customer_email_deliveries"), 2);
   assert.equal(
-    sql.prepare("SELECT status FROM customer_email_ingestions WHERE id='reply'").get().status,
-    "failed"
+    count(
+      sql,
+      "email_correspondence WHERE file_state='pending' AND file_error='email_attachment_source_not_found'"
+    ),
+    1
   );
   env.R2_CUSTOMER_EMAILS_BUCKET.objects.set(attachment.storageKey, bytes);
+  sql.exec("UPDATE email_correspondence SET file_due=0");
+  await retryFiles(env);
   await processMail(env, "reply");
   await processMail(env, "reply");
-  assert.equal(count(sql, "customer_activities"), 1);
+  assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), 1);
   assert.equal(count(sql, "customer_note_files"), 1);
   assert.equal(count(sql, "customer_email_deliveries"), 3);
   sql.close();
@@ -518,7 +521,7 @@ test("staff replies use the provider-authorized From grant rather than the login
     .get();
   assert.equal(JSON.parse(job.payload).from, "authorized@example.com");
   assert.match(
-    sql.prepare("SELECT body FROM customer_activities").get().body,
+    sql.prepare("SELECT body FROM customer_activities WHERE created_by IS NOT NULL").get().body,
     /From: authorized@example.com/
   );
   sql.close();
@@ -581,7 +584,7 @@ test("note transaction failures recover once, including a lost commit acknowledg
       receive("reply", "one", "alice@one.staff.com", { conversation: c.id }),
       /transaction_response_lost/
     );
-    assert.equal(count(sql, "customer_activities"), committed ? 1 : 0);
+    assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), committed ? 1 : 0);
     assert.equal(
       sql.prepare("SELECT status FROM customer_email_ingestions WHERE id='reply'").get().status,
       "failed"
@@ -589,7 +592,7 @@ test("note transaction failures recover once, including a lost commit acknowledg
     env.DB.batch = batch;
     await processMail(env, "reply");
     await processMail(env, "reply");
-    assert.equal(count(sql, "customer_activities"), 1);
+    assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), 1);
     assert.equal(
       sql.prepare("SELECT status FROM customer_email_ingestions WHERE id='reply'").get().status,
       "applied"
@@ -670,7 +673,7 @@ test("provider acceptance followed by receipt persistence failure reuses the pro
         .get().provider_id,
       "one-provider-receipt"
     );
-    assert.equal(count(sql, "customer_activities"), 1);
+    assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), 1);
   } finally {
     globalThis.fetch = originalFetch;
     sql.close();
@@ -696,7 +699,7 @@ test("a staff reply without optional ancestry still routes and concurrent proces
     return result;
   };
   await Promise.all([processMail(env, "reply"), processMail(env, "reply")]);
-  assert.equal(count(sql, "customer_activities"), 1);
+  assert.equal(count(sql, "customer_activities WHERE created_by IS NOT NULL"), 1);
   const jobs = sql
     .prepare(
       "SELECT payload FROM customer_email_deliveries WHERE recipient='customer-a@client.com'"

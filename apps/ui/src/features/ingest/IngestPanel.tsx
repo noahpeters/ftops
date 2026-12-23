@@ -22,10 +22,13 @@ import {
   listIngestRequests,
   replayIngestRequest,
   retryEmailIngestion,
+  operateEmail,
   type EmailIngestionSummary,
   type IngestRequestDetail,
   type IngestRequestSummary,
 } from "./api";
+import { listCustomers, type CustomerSummary } from "../customers/api";
+import { emailActions } from "./emailActions";
 import type { WorkspaceRow } from "../workspaces/api";
 
 const PROVIDERS = ["shopify", "qbo", "quo"] as const;
@@ -35,6 +38,12 @@ const EMAIL_STATUSES = [
   "all",
   "failed",
   "needs_match",
+  "needs_review",
+  "pending",
+  "recorded",
+  "sent",
+  "queued",
+  "processing",
   "ready",
   "applied",
   "dismissed",
@@ -79,7 +88,18 @@ const emailColumns: TableColumn<EmailIngestionSummary>[] = [
     value: (item) => item.customer_display_name ?? "Not matched",
   },
   { id: "subject", label: "Subject", kind: "text", value: (item) => item.subject },
-  { id: "messages", label: "Messages", kind: "number", value: (item) => item.message_count },
+  {
+    id: "recorded",
+    label: "Correspondence",
+    kind: "text",
+    value: (item) => (item.recorded_at ? "Recorded" : "Awaiting record"),
+  },
+  {
+    id: "delivery",
+    label: "Delivery",
+    kind: "text",
+    value: (item) => item.deliveries.map((d) => d.state.replace(/_/g, " ")).join(", ") || "—",
+  },
   {
     id: "notes",
     label: "Notes applied / total",
@@ -105,12 +125,31 @@ export function IngestPanel({
   const [provider, setProvider] = useState<string>("shopify");
   const [environment, setEnvironment] = useState<string>("production");
   const [view, setView] = useState<"email" | "webhooks">("email");
+  const [offset, setOffset] = useState(0);
   const [emailStatus, setEmailStatus] = useState<string>("attention");
   const [requests, setRequests] = useState<IngestRequestSummary[]>([]);
   const [emailIngestions, setEmailIngestions] = useState<EmailIngestionSummary[]>([]);
   const [selected, setSelected] = useState<IngestRequestDetail | null>(null);
   const [selectedEmail, setSelectedEmail] = useState<EmailIngestionSummary | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [customers, setCustomers] = useState<CustomerSummary[]>([]);
+  const [customer, setCustomer] = useState("");
+  useEffect(() => {
+    setCustomer("");
+    setCustomers([]);
+    if (!workspaceId || selectedEmail?.status !== "needs_match") return;
+    let active = true;
+    void listCustomers(workspaceId, {})
+      .then((result) => {
+        if (active && result.ok) setCustomers(result.data || []);
+      })
+      .catch(() => {
+        if (active) setError("Could not load customers");
+      });
+    return () => {
+      active = false;
+    };
+  }, [workspaceId, selectedEmail]);
   const [toast, setToast] = useState<{
     type: "success" | "error" | "info";
     message: string;
@@ -125,9 +164,7 @@ export function IngestPanel({
   const detailRequest = useRef(0);
   const listRequest = useRef(0);
   const workspaceMap = new Map(workspaces.map((ws) => [ws.id, ws.name]));
-  const latestRetryableEmail = emailIngestions.find(
-    (ingestion) => ingestion.status === "failed" && ingestion.customer_id
-  );
+  const latestRetryableEmail = emailIngestions.find((ingestion) => emailActions(ingestion).retry);
 
   const refresh = useCallback(async () => {
     const request = ++listRequest.current;
@@ -142,6 +179,7 @@ export function IngestPanel({
         }
         const result = await listEmailIngestions({
           workspaceId,
+          offset,
           status: emailStatus === "all" ? undefined : emailStatus,
         });
         if (request !== listRequest.current) return;
@@ -172,7 +210,7 @@ export function IngestPanel({
     } finally {
       if (request === listRequest.current) setLoading(false);
     }
-  }, [emailStatus, environment, provider, view, workspaceId]);
+  }, [offset, emailStatus, environment, provider, view, workspaceId]);
 
   useEffect(() => {
     // Previous details must not populate a different workspace or activity view.
@@ -238,17 +276,24 @@ export function IngestPanel({
     }
   }
 
-  async function handleEmailRetry(ingestion: EmailIngestionSummary) {
+  async function handleEmailRetry(
+    ingestion: EmailIngestionSummary,
+    action?: "authorize" | "dismiss" | "files" | "recover"
+  ) {
     if (retryingEmailIds.has(ingestion.id)) return;
     setRetryingEmailIds((previous) => new Set(previous).add(ingestion.id));
     setToast(null);
     try {
-      const result = await retryEmailIngestion(ingestion);
+      const result = action
+        ? await operateEmail(ingestion, action)
+        : await retryEmailIngestion(ingestion);
       if (result.ok) {
         await refresh();
         setToast({
           type: "success",
-          message: `Email processing queued again: ${ingestion.subject || ingestion.id}`,
+          message: action
+            ? "Email processing updated."
+            : `Email processing queued again: ${ingestion.subject || ingestion.id}`,
         });
       } else {
         setToast({ type: "error", message: result.text || "Email retry failed." });
@@ -346,6 +391,7 @@ export function IngestPanel({
               label="Email status"
               value={emailStatus}
               onChange={(event) => {
+                setOffset(0);
                 setEmailStatus(event.target.value);
                 setEmailQuery(initialQuery);
               }}
@@ -427,6 +473,12 @@ export function IngestPanel({
       <div className={stylex(styles.layout)}>
         {view === "email" ? (
           <Panel title="Email processing">
+            {offset > 0 && (
+              <Button onPress={() => setOffset(Math.max(0, offset - 100))}>Newer messages</Button>
+            )}
+            {emailIngestions.length === 100 && (
+              <Button onPress={() => setOffset(offset + 100)}>Older messages</Button>
+            )}
             <DataTable
               label="email processing records"
               columns={emailColumns}
@@ -447,7 +499,7 @@ export function IngestPanel({
               getRowLabel={(item) => item.subject ?? item.id}
               onOpenRow={setSelectedEmail}
               rowActions={(item) =>
-                item.status === "failed" && item.customer_id
+                emailActions(item).retry
                   ? [
                       {
                         id: "retry",
@@ -504,7 +556,7 @@ export function IngestPanel({
           {view === "email" ? (
             selectedEmail ? (
               <>
-                {selectedEmail.status === "failed" && selectedEmail.customer_id && (
+                {emailActions(selectedEmail).retry && (
                   <Button
                     onPress={() => handleEmailRetry(selectedEmail)}
                     busy={retryingEmailIds.has(selectedEmail.id)}
@@ -512,7 +564,78 @@ export function IngestPanel({
                     Retry processing
                   </Button>
                 )}
-                <pre className={stylex(styles.json)}>{JSON.stringify(selectedEmail, null, 2)}</pre>
+                <strong>{selectedEmail.subject || "Email"}</strong>
+                <p>
+                  {selectedEmail.original_sender_email || selectedEmail.forwarding_email} ·{" "}
+                  {selectedEmail.received_at}
+                </p>
+                {selectedEmail.customer_id && (
+                  <a
+                    href={
+                      "/customers/" +
+                      encodeURIComponent(selectedEmail.customer_id) +
+                      "?workspace=" +
+                      encodeURIComponent(selectedEmail.workspace_id)
+                    }
+                  >
+                    {selectedEmail.customer_display_name || "Open customer"}
+                  </a>
+                )}
+                <p>
+                  {selectedEmail.recorded_at
+                    ? "Recorded " + selectedEmail.recorded_at
+                    : "No verified correspondence record"}{" "}
+                  · Files {selectedEmail.file_state || "unconfirmed"}
+                </p>
+                {selectedEmail.file_error && <Status>{selectedEmail.file_error}</Status>}
+                {selectedEmail.failure_reason && <Status>{selectedEmail.failure_reason}</Status>}
+                {selectedEmail.preview && (
+                  <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>
+                    {selectedEmail.preview}
+                  </p>
+                )}
+                {selectedEmail.deliveries.map((job, i) => (
+                  <p key={i}>
+                    Delivery {job.state.replace(/_/g, " ")} {job.provider_id} {job.error}
+                  </p>
+                ))}
+                {selectedEmail.status === "needs_match" && (
+                  <>
+                    <Select
+                      label="Match customer"
+                      value={customer}
+                      onChange={(event) => setCustomer(event.target.value)}
+                    >
+                      <option value="">Select customer</option>
+                      {customers.map((c) => (
+                        <option key={c.id} value={c.id}>
+                          {c.display_name} {c.email}
+                        </option>
+                      ))}
+                    </Select>
+                    <Button
+                      isDisabled={!customer}
+                      onPress={() => handleEmailRetry({ ...selectedEmail, customer_id: customer })}
+                    >
+                      Associate and process
+                    </Button>
+                  </>
+                )}
+                {emailActions(selectedEmail).actions.map(({ id, label }) => (
+                  <Button
+                    key={id}
+                    busy={retryingEmailIds.has(selectedEmail.id)}
+                    onPress={() => handleEmailRetry(selectedEmail, id)}
+                  >
+                    {label}
+                  </Button>
+                ))}
+                <details>
+                  <summary>Processing details</summary>
+                  <pre className={stylex(styles.json)}>
+                    {JSON.stringify({ ...selectedEmail, preview: undefined }, null, 2)}
+                  </pre>
+                </details>
               </>
             ) : (
               <Status>Select an email to inspect its processing details.</Status>

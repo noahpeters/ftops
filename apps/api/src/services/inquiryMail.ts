@@ -1,3 +1,4 @@
+import { recordOriginal, encodeObject, retryDelay, safeReason } from "./correspondence";
 import type { Env } from "../lib/types";
 
 export const defaultTemplate = {
@@ -179,13 +180,10 @@ export async function deliver(env: Env, id: string, kind: string) {
     const attachments = [];
     for (const file of files) {
       const prefix = file.replyUpload ? "inquiry-replies/" : "inquiry-templates/";
-      const object = await env.R2_CUSTOMER_EMAILS_BUCKET.get(prefix + file.id);
-      if (!object) throw new Error("attachment_unavailable");
-      const bytes = new Uint8Array(await object.arrayBuffer());
-      let binary = "";
-      for (let i = 0; i < bytes.length; i += 8192)
-        binary += String.fromCharCode(...bytes.subarray(i, i + 8192));
-      attachments.push({ filename: file.filename, content: btoa(binary) });
+      attachments.push({
+        filename: file.filename,
+        content: await encodeObject(env.R2_CUSTOMER_EMAILS_BUCKET, prefix + file.id),
+      });
     }
     if (!env.RESEND_API_KEY) throw new Error("missing_email_configuration");
     const result = await fetch("https://api.resend.com/emails", {
@@ -202,10 +200,11 @@ export async function deliver(env: Env, id: string, kind: string) {
     const receipt = (await result.json()) as { id?: string };
     if (!receipt.id) throw new Error("missing_receipt");
     await env.DB.prepare(
-      "UPDATE inquiry_mail SET state='sent',provider_id=? WHERE submission_id=? AND kind=?"
+      "UPDATE inquiry_mail SET state='sent',provider_id=?,recording_due=CASE WHEN kind='reply' THEN 0 END WHERE submission_id=? AND kind=?"
     )
       .bind(receipt.id, id, kind)
       .run();
+    if (kind === "reply") await recordInquiryResponse(env, id);
   } catch (error) {
     const reason =
       error instanceof Error && /^provider_[0-9]{3}$/.test(error.message)
@@ -222,4 +221,72 @@ export async function retryInquiryMail(env: Env) {
     .bind(Date.now())
     .all<{ submission_id: string; kind: string }>();
   for (const job of jobs.results) await deliver(env, job.submission_id, job.kind);
+  const pending = await env.DB.prepare(
+    "SELECT submission_id FROM inquiry_mail WHERE recording_due<=? AND kind='reply' AND state='sent' LIMIT 10"
+  )
+    .bind(Date.now())
+    .all<{ submission_id: string }>();
+  for (const r of pending.results) await recordInquiryResponse(env, r.submission_id);
+}
+
+export async function recordInquiryResponse(env: Env, id: string) {
+  const row = await env.DB.prepare(
+    "UPDATE inquiry_mail SET recording_due=?,recording_attempts=recording_attempts+1 WHERE submission_id=? AND state='sent' AND kind='reply' AND recording_due<=? RETURNING payload,first_attempt,recording_attempts"
+  )
+    .bind(Date.now() + 300000, id, Date.now())
+    .first<{ payload: string; first_attempt: number; recording_attempts: number }>();
+  if (!row) return;
+  try {
+    const s = await env.DB.prepare(
+      "SELECT s.workspace_id,s.customer_id,s.contact_id,s.email FROM website_submissions s JOIN customers c ON c.workspace_id=s.workspace_id AND c.id=s.customer_id WHERE s.id=?"
+    )
+      .bind(id)
+      .first<{
+        workspace_id: string;
+        customer_id: string;
+        contact_id: string | null;
+        email: string;
+      }>();
+    const m = JSON.parse(row.payload) as Mail;
+    if (!s || !row.first_attempt || m.to.toLowerCase() !== s.email.toLowerCase())
+      throw Error("inquiry_association_unavailable");
+    await recordOriginal(env, {
+      id: "inquiry-response-" + id,
+      source: "inquiry_response",
+      workspace: s.workspace_id,
+      customer: s.customer_id,
+      submission: id,
+      contact: s.contact_id,
+      sender: m.from,
+      to: [m.to],
+      cc: m.cc || [],
+      direction: "outgoing",
+      actor: m.from,
+      subject: m.subject,
+      text: m.text,
+      date: new Date(row.first_attempt).toISOString(),
+      messageId: m.headers?.["Message-ID"],
+      files: (m.files || []).map((f) => ({
+        storageKey: (f.replyUpload ? "inquiry-replies/" : "inquiry-templates/") + f.id,
+        filename: f.filename,
+        size: f.bytes,
+        mimeType: "application/octet-stream",
+      })),
+    });
+    await env.DB.prepare(
+      "UPDATE inquiry_mail SET recording_due=NULL,recording_error=NULL WHERE submission_id=? AND kind='reply'"
+    )
+      .bind(id)
+      .run();
+  } catch (error) {
+    await env.DB.prepare(
+      "UPDATE inquiry_mail SET recording_due=?,recording_error=? WHERE submission_id=? AND kind='reply'"
+    )
+      .bind(
+        row.recording_attempts >= 8 ? null : Date.now() + retryDelay(row.recording_attempts),
+        safeReason(error),
+        id
+      )
+      .run();
+  }
 }

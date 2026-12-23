@@ -132,7 +132,9 @@ it("routes real MIME through ingestion, protects attachments and records a staff
         `SELECT id,storage_key FROM customer_note_files WHERE original_filename='dimensions.txt'`
       )
       .first<{ id: string; storage_key: string }>();
-    expect(await (await env.R2_TASK_FILES_BUCKET.get(file!.storage_key))!.text()).toBe("84 inches");
+    expect(await (await env.R2_CUSTOMER_EMAILS_BUCKET.get(file!.storage_key))!.text()).toBe(
+      "84 inches"
+    );
     const getFile = (email: string) =>
       route(
         new Request(`https://ftops.test/customer-files/${file!.id}/blob`, {

@@ -14,7 +14,13 @@ for (const [name, value] of Object.entries({
   if (!value) throw new Error(`${name} is required`);
 }
 
-if (!address.endsWith(`@${subdomain}`)) {
+if (
+  subdomain !== "ops.fromtrees.studio" ||
+  worker !== "ftops-email" ||
+  !["reply", "doodle", "notes"].some(
+    (local) => address === local + "@" + subdomain,
+  )
+) {
   throw new Error(
     "EMAIL_ROUTING_ADDRESS must belong to EMAIL_ROUTING_SUBDOMAIN",
   );
@@ -85,6 +91,32 @@ if (existing?.id) {
   console.log(`Created Email Routing rule for ${address}`);
 }
 
-console.log(
-  `Email Routing is configured on ${subdomain} without changing apex MX records`,
+const verified = (await cloudflare("/rules")).filter((r) =>
+  r.matchers?.some(
+    (m) =>
+      m.type === "literal" &&
+      m.field === "to" &&
+      m.value?.toLowerCase() === address,
+  ),
 );
+if (
+  verified.length !== 1 ||
+  !verified[0].enabled ||
+  verified[0].actions?.length !== 1 ||
+  verified[0].actions[0].type !== "worker" ||
+  verified[0].actions[0].value?.length !== 1 ||
+  verified[0].actions[0].value[0] !== worker
+)
+  throw Error("Email routing readback failed");
+const { resolveMx } = await import("node:dns/promises");
+const records = await resolveMx(subdomain);
+if (
+  !records.length ||
+  records.some((r) => !/^route[123]\.mx\.cloudflare\.net\.?$/i.test(r.exchange))
+)
+  throw Error("Unexpected inbound MX");
+if (address.startsWith("reply@")) {
+  console.warn(
+    "::warning::Literal rule verified only. Tokenized routing UNVERIFIED until the SMTP probe passes. Check Email Routing Settings > Subaddressing. Never repair apex MX.",
+  );
+}

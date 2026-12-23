@@ -1032,8 +1032,9 @@ async function loadDetail(env: Env, workspaceId: string, id: string) {
     ),
     activities: (
       await env.DB.prepare(
-        `SELECT a.*, s.fields_json AS inquiry_fields_json
+        `SELECT a.*, e.direction,e.message_id,e.in_reply_to,e.file_state,e.submission_id,e.conversation_id, s.fields_json AS inquiry_fields_json
          FROM customer_activities a
+         LEFT JOIN email_correspondence e ON e.activity_id=a.id AND e.customer_id=a.customer_id AND e.workspace_id=a.workspace_id
          LEFT JOIN website_submissions s ON a.activity_type='website_submission' AND a.source='website'
            AND s.id=a.external_entity_id AND s.workspace_id=a.workspace_id AND s.customer_id=a.customer_id
          WHERE a.workspace_id=? AND a.customer_id=?

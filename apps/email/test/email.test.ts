@@ -35,6 +35,25 @@ describe("inbound email worker", () => {
     expect(message.setReject).not.toHaveBeenCalled();
   });
 
+  it.each(["a".repeat(32), "558a0f26-25ed-4128-b61d-ccfc32f7d9f9"])(
+    "keeps the entire signed recipient %s",
+    async (token) => {
+      const to = "reply+" + token + "@ops.fromtrees.studio";
+      const fetch = vi.fn(
+        async (_url: RequestInfo | URL, options?: RequestInit) => {
+          expect(new Headers(options?.headers).get("x-ftops-envelope-to")).toBe(
+            to,
+          );
+          return Response.json({ id: "test-receipt" }, { status: 202 });
+        },
+      );
+      await worker.email!(
+        emailMessage("Subject: proof\\r\\n\\r\\nprobe", { to }),
+        { API: { fetch }, EMAIL_INGESTION_SECRET: "test-secret" },
+      );
+      expect(fetch).toHaveBeenCalledOnce();
+    },
+  );
   it("authorizes an authenticated Doodle booking on the dedicated mailbox", async () => {
     const raw = [
       "Return-Path: <bounce+example@doodle.com>",

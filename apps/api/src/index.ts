@@ -1,3 +1,4 @@
+import { retryFiles } from "./services/correspondence";
 import { retryRejections } from "./services/rejectedInquiries";
 import { retryInquiryReplies } from "./services/inquiryReplyIngestion";
 import { retryCustomerEmailDeliveries } from "./services/customerEmailRouting";
@@ -86,6 +87,7 @@ export default {
       await Promise.all([
         retryRejections(env).catch(() => console.error("rejection_retry_failed")),
         retryInquiryReplies(env),
+        retryFiles(env),
         retryInquiryMail(env),
         retryCustomerEmailDeliveries(env),
       ]);

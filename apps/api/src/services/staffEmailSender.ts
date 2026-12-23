@@ -8,7 +8,7 @@ export { validEmailAddress };
 export async function authorizedStaffSender(env: Env, workspace: string, email: string) {
   const row = await env.DB.prepare(
     `SELECT s.from_address FROM email_staff_senders s
-     JOIN users u ON u.workspace_id=s.workspace_id AND lower(u.email)=s.email
+     JOIN users u ON u.workspace_id=s.workspace_id AND lower(u.email)=s.email AND u.ops_enabled=1
      JOIN email_ingestion_forwarders f ON f.workspace_id=s.workspace_id AND f.email=s.email AND f.enabled=1
      WHERE s.workspace_id=? AND s.email=? AND s.enabled=1 LIMIT 1`
   )

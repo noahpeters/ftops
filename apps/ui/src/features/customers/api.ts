@@ -101,6 +101,7 @@ export type EmailNoteCandidate = {
   attachment_count: number;
 };
 export type CustomerFile = {
+  content_id?: string | null;
   id: string;
   customer_id: string;
   activity_id: string;
@@ -148,6 +149,8 @@ export type Contact = {
 };
 
 export type CustomerActivity = {
+  direction?: string | null;
+  file_state?: string | null;
   id: string;
   activity_type: string;
   source?: string;

@@ -33,6 +33,8 @@ export async function handleCustomerFiles(
   if (!canAccessWorkspace(auth.actor, file.workspace_id)) return forbidden("forbidden");
 
   if (action === "download" && request.method === "GET") {
+    if (file.storage_key.startsWith("email-protected/"))
+      return json({ downloadUrl: "/customer-files/" + fileId + "/blob" });
     const signed = await signedUrl(env, file.storage_key, "GET");
     if (signed) return json({ downloadUrl: signed });
     if (env.ALLOW_R2_FALLBACK_UPLOADS === "true") {
@@ -85,12 +87,20 @@ async function streamFile(
   file: CustomerFileRow,
   disposition: "inline" | "attachment"
 ): Promise<Response> {
-  const object = await env.R2_TASK_FILES_BUCKET.get(file.storage_key);
+  const object = await (
+    file.storage_key.startsWith("email-protected/")
+      ? env.R2_CUSTOMER_EMAILS_BUCKET
+      : env.R2_TASK_FILES_BUCKET
+  ).get(file.storage_key);
   if (!object) return notFound("File not found");
   return new Response(object.body, {
     headers: {
       "content-type": file.content_type,
-      "content-disposition": `${disposition}; filename="${safeDispositionName(file.original_filename)}"`,
+      "content-disposition":
+        `${disposition}; filename="${safeDispositionName(file.original_filename)}"` +
+        (/[^ -~]/.test(file.original_filename)
+          ? `; filename*=UTF-8''${encodeURIComponent(file.original_filename).replaceAll("'", "%27")}`
+          : ""),
       "cache-control": "private, no-store",
       "x-content-type-options": "nosniff",
     },
@@ -127,7 +137,7 @@ export async function signedUrl(
 }
 
 function safeDispositionName(value: string) {
-  return value.replace(/["\\\r\n]/g, "_");
+  return value.replace(/[^ -~]|["\\\r\n]/g, "_");
 }
 
 async function readBody(request: Request) {
