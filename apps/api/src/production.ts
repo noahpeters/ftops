@@ -1,3 +1,4 @@
+import { recordRejection } from "./services/rejectedInquiries";
 import { processH2Inquiries } from "./services/h2InquiryQueue";
 import { WorkerEntrypoint } from "cloudflare:workers";
 import type { Env } from "./lib/types";
@@ -51,6 +52,8 @@ export class H2InquiryIntake extends WorkerEntrypoint<Env> {
       this.ctx.waitUntil(processH2Inquiries(this.env, this.ctx));
       return new Response(null, { status: 202 });
     }
+    if (request.method === "POST" && new URL(request.url).pathname === "/rejected-inquiry")
+      return await recordRejection(request, this.env, this.ctx);
     return await handleH2WebsiteIntake(request, this.env, this.ctx);
   }
 }

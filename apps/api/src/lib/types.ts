@@ -1,4 +1,6 @@
 export type Env = {
+  META_CAPI_TOKEN?: string;
+  META_DATASET_ID?: string;
   H2_INQUIRY_QUEUE?: Fetcher;
   CABINET_ANALYTICS_SERVICE?: Fetcher;
   CABINET_ANALYTICS_WORKSPACE_ID?: string;

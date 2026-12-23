@@ -1,4 +1,5 @@
 import { retryFiles } from "./services/correspondence";
+import { retryRejections } from "./services/rejectedInquiries";
 import { retryInquiryReplies } from "./services/inquiryReplyIngestion";
 import { retryCustomerEmailDeliveries } from "./services/customerEmailRouting";
 import { processH2Inquiries } from "./services/h2InquiryQueue";
@@ -84,6 +85,7 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (controller.cron === "* * * * *") {
       await Promise.all([
+        retryRejections(env).catch(() => console.error("rejection_retry_failed")),
         retryInquiryReplies(env),
         retryFiles(env),
         retryInquiryMail(env),

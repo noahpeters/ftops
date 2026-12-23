@@ -113,7 +113,7 @@ try {
  SELECT ${[activity, r.workspace_id, r.customer_id, "note", mail.subject, body, "inquiry_reply", r.submission_id, mail.date.toISOString(), stamp].map(quote).join(",")} WHERE EXISTS(SELECT 1 FROM inquiry_reply_receipts WHERE id=${quote(id)} AND state='recorded' AND raw_key=${quote(key)}) ON CONFLICT(id) DO NOTHING;`);
     if (check()?.activity !== activity) throw Error("Recovery not verified");
     console.log(
-      "Private archive and customer activity verified. Run record-only file reconciliation after migration 0052."
+      "Private archive and customer activity verified. Run record-only file reconciliation after migration 0053."
     );
   }
 } finally {

@@ -1,3 +1,4 @@
+import { recordRejection, retryRejections } from "../../src/services/rejectedInquiries";
 import { handleApiProxyRequest } from "../../../ui/src/worker/apiProxy";
 import { processH2Inquiries } from "../../src/services/h2InquiryQueue";
 import { describe, expect, it, vi } from "vitest";
@@ -1127,4 +1128,85 @@ describe("website intake", () => {
       await mf.dispose();
     }
   });
+});
+
+it("isolates rejections, skips unattributed visits and retries Meta with one stable event", async () => {
+  const { env, db, mf } = await setup();
+  const tasks: Promise<unknown>[] = [];
+  const ctx = { waitUntil: (p: Promise<unknown>) => tasks.push(p) } as unknown as ExecutionContext;
+  env.H2_ACQUISITION_INTEGRATION_ID = "site-a";
+  await db
+    .prepare("UPDATE integrations SET external_account_id='from-trees.com' WHERE id='site-a'")
+    .run();
+  env.RESEND_API_KEY = "test";
+  env.DAILY_SUMMARY_FROM_EMAIL = "notifications@fromtrees.studio";
+  env.META_DATASET_ID = "123";
+  env.META_CAPI_TOKEN = "dummy";
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(new Response(null, { status: 503 }))
+    .mockResolvedValueOnce(Response.json({ events_received: 1 }));
+  const mail = vi.fn(async (_init: RequestInit) => Response.json({ id: "test-email" }));
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url === "https://api.resend.com/emails" ? mail(init) : send(url, init)
+  );
+  try {
+    const row = {
+      id: "aaaaaaaa-bbbb-cccc-dddd-000000000001",
+      path: "/contact",
+      at: Date.now(),
+      notice: "cease-v1",
+      message: "private pitch",
+      email: "private@example.org",
+      meta: { agent: "Browser", fbc: "fb.1.1798000000000.realClick" },
+    };
+    const post = (body: unknown) =>
+      recordRejection(
+        new Request("https://internal/rejected-inquiry", {
+          method: "POST",
+          body: JSON.stringify(body),
+        }),
+        env,
+        ctx
+      );
+    expect((await post(row)).status).toBe(200);
+    await Promise.all(tasks);
+    await post(row);
+    await post({
+      ...row,
+      id: row.id.slice(0, -1) + "2",
+      meta: { agent: "Browser", fbp: "fb.1.1798000000000.1234" },
+    });
+    await Promise.all(tasks);
+    expect(send).toHaveBeenCalledTimes(1);
+    await db.prepare("UPDATE rejected_inquiries SET next_attempt=0").run();
+    await retryRejections(env);
+    expect(send).toHaveBeenCalledTimes(2);
+    expect(mail).toHaveBeenCalledTimes(2);
+    for (const [options] of mail.mock.calls) {
+      expect(JSON.parse(String(options.body))).toMatchObject({
+        to: "spam-alert@fromtrees.studio",
+        text: expect.stringContaining("private pitch"),
+      });
+    }
+    expect(
+      new Set(mail.mock.calls.map(([o]) => new Headers(o.headers).get("idempotency-key"))).size
+    ).toBe(2);
+    const body = send.mock.calls[0][1].body;
+    expect(body).toEqual(send.mock.calls[1][1].body);
+    expect(body).not.toContain("private");
+    expect(JSON.parse(body).data[0]).toMatchObject({
+      event_name: "UnqualifiedLead",
+      user_data: { fbc: row.meta.fbc },
+    });
+    expect(
+      (await db.prepare("SELECT meta_state FROM rejected_inquiries ORDER BY submission_id").all())
+        .results
+    ).toEqual([{ meta_state: "sent" }, { meta_state: "skipped" }]);
+    for (const table of ["website_submissions", "inquiry_mail", "customers"])
+      expect(await db.prepare("SELECT count(*) AS n FROM " + table).first("n")).toBe(0);
+  } finally {
+    vi.unstubAllGlobals();
+    await mf.dispose();
+  }
 });

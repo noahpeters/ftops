@@ -159,7 +159,7 @@ included in API verification. Node 22.13+ is required for the standalone SQLite 
 
 ## Recording, delivery and review
 
-Apply migration 0052 before deploying the API. The existing receipts remain the
+Apply migration 0053 before deploying the API. The existing receipts remain the
 source of truth. A signed stream must be archived and its receipt confirmed before
 the API acknowledges it. Log the opaque receipt ID, never the reply address.
 SMTP acceptance before the Worker requires independent routing evidence.
