@@ -1127,13 +1127,21 @@ it("isolates rejections, skips unattributed visits and retries Meta with one sta
   const tasks: Promise<unknown>[] = [];
   const ctx = { waitUntil: (p: Promise<unknown>) => tasks.push(p) } as unknown as ExecutionContext;
   env.H2_ACQUISITION_INTEGRATION_ID = "site-a";
+  await db
+    .prepare("UPDATE integrations SET external_account_id='from-trees.com' WHERE id='site-a'")
+    .run();
+  env.RESEND_API_KEY = "test";
+  env.DAILY_SUMMARY_FROM_EMAIL = "notifications@fromtrees.studio";
   env.META_DATASET_ID = "123";
   env.META_CAPI_TOKEN = "dummy";
   const send = vi
     .fn()
     .mockResolvedValueOnce(new Response(null, { status: 503 }))
     .mockResolvedValueOnce(Response.json({ events_received: 1 }));
-  vi.stubGlobal("fetch", send);
+  const mail = vi.fn(async (_init: RequestInit) => Response.json({ id: "test-email" }));
+  vi.stubGlobal("fetch", (url: string, init: RequestInit) =>
+    url === "https://api.resend.com/emails" ? mail(init) : send(url, init)
+  );
   try {
     const row = {
       id: "aaaaaaaa-bbbb-cccc-dddd-000000000001",
@@ -1166,6 +1174,16 @@ it("isolates rejections, skips unattributed visits and retries Meta with one sta
     await db.prepare("UPDATE rejected_inquiries SET next_attempt=0").run();
     await retryRejections(env);
     expect(send).toHaveBeenCalledTimes(2);
+    expect(mail).toHaveBeenCalledTimes(2);
+    for (const [options] of mail.mock.calls) {
+      expect(JSON.parse(String(options.body))).toMatchObject({
+        to: "spam-alert@fromtrees.studio",
+        text: expect.stringContaining("private pitch"),
+      });
+    }
+    expect(
+      new Set(mail.mock.calls.map(([o]) => new Headers(o.headers).get("idempotency-key"))).size
+    ).toBe(2);
     const body = send.mock.calls[0][1].body;
     expect(body).toEqual(send.mock.calls[1][1].body);
     expect(body).not.toContain("private");

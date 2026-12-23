@@ -57,8 +57,7 @@ export async function recordRejection(request: Request, env: Env, ctx: Execution
   )
     .bind(site.id, site.workspace_id, row.id, row.at, raw, event, event ? "pending" : "skipped")
     .run();
-  if (event)
-    ctx.waitUntil(retryRejections(env).catch(() => console.error("rejection_delivery_failed")));
+  ctx.waitUntil(retryRejections(env).catch(() => console.error("rejection_delivery_failed")));
   return Response.json({ logged: row.id });
 }
 
@@ -73,6 +72,84 @@ function parseEvidence(raw: string): Evidence | null {
 export async function retryRejections(env: Env) {
   const site = await websiteAcquisitionIntegration(env);
   if (!site?.is_active) return;
+  await Promise.all([sendAlerts(env, site), sendFeedback(env, site)]);
+}
+
+type Site = { id: string; workspace_id: string; domain: string };
+
+async function sendAlerts(env: Env, site: Site) {
+  if (site.domain !== "from-trees.com" || !env.RESEND_API_KEY || !env.DAILY_SUMMARY_FROM_EMAIL)
+    return;
+  const now = Date.now();
+  const due = await env.DB.prepare(
+    "SELECT submission_id,evidence,alert_started FROM rejected_inquiries WHERE integration_id=? AND workspace_id=? AND alert_state='pending' AND alert_due<=? ORDER BY alert_due LIMIT 10"
+  )
+    .bind(site.id, site.workspace_id, now)
+    .all<{ submission_id: string; evidence: string; alert_started: number | null }>();
+  for (const row of due.results) {
+    const key = [site.id, row.submission_id];
+    const claim = await env.DB.prepare(
+      "UPDATE rejected_inquiries SET alert_started=coalesce(alert_started,?), alert_due=? WHERE integration_id=? AND submission_id=? AND alert_due<=? AND alert_state='pending'"
+    )
+      .bind(now, now + 120000, ...key, now)
+      .run();
+    if (!claim.meta.changes) continue;
+    // Keep retries within Resend's idempotency window.
+    if (row.alert_started !== null && now - row.alert_started >= 23 * 3600000) {
+      await env.DB.prepare(
+        "UPDATE rejected_inquiries SET alert_state='review' WHERE integration_id=? AND submission_id=?"
+      )
+        .bind(...key)
+        .run();
+      continue;
+    }
+    const entry = JSON.parse(row.evidence) as Evidence & {
+      name: string;
+      email: string;
+      phone: string;
+      projectType: string;
+    };
+    const text = [
+      "From Trees blocked a sales pitch. The form returned a cease-and-desist notice. No customer was created.",
+      "Submission ID: " + row.submission_id,
+      "Submitted: " + new Date(entry.at).toISOString(),
+      "Form: " + entry.path,
+      "Unverified sender details and message follow. Do not open links.",
+      [entry.name, entry.email, entry.phone, entry.projectType, entry.message]
+        .filter(Boolean)
+        .join("\n")
+        .replace(/\.(?=[a-z0-9])/gi, "[.]"),
+    ].join("\n\n");
+    try {
+      const response = await fetch("https://api.resend.com/emails", {
+        method: "POST",
+        redirect: "error",
+        signal: AbortSignal.timeout(5000),
+        headers: {
+          authorization: "Bearer " + env.RESEND_API_KEY,
+          "content-type": "application/json",
+          "idempotency-key": "spam-alert-" + site.id + "-" + row.submission_id,
+        },
+        body: JSON.stringify({
+          from: env.DAILY_SUMMARY_FROM_EMAIL,
+          to: "spam-alert@fromtrees.studio",
+          subject: "Blocked website inquiry — " + row.submission_id,
+          text,
+        }),
+      });
+      if (!response.ok || !(await response.json<{ id?: string }>()).id) throw Error("alert_failed");
+      await env.DB.prepare(
+        "UPDATE rejected_inquiries SET alert_state='sent' WHERE integration_id=? AND submission_id=?"
+      )
+        .bind(...key)
+        .run();
+    } catch {
+      console.error("spam_alert_pending", { submissionId: row.submission_id });
+    }
+  }
+}
+
+async function sendFeedback(env: Env, site: Site) {
   const now = Date.now();
   const rows = await env.DB.prepare(
     "SELECT submission_id,meta_event,attempts,rejected_at FROM rejected_inquiries WHERE integration_id=? AND workspace_id=? AND meta_state IN ('pending','sending') AND next_attempt<=? ORDER BY next_attempt LIMIT 10"
