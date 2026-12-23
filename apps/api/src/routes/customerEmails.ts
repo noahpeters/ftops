@@ -1,3 +1,4 @@
+import { emailOperations, operateEmail } from "../services/emailOperations";
 import {
   isInquiryReplyAddress,
   receiveInquiryReply,
@@ -9,7 +10,6 @@ import type { Env } from "../lib/types";
 import { nowISO } from "../lib/utils";
 import {
   applyEmailCandidate,
-  customerEmailStaleBeforeISO,
   normalizeEmail,
   receiveCustomerEmail,
   receiveCustomerEmailStream,
@@ -35,36 +35,20 @@ export async function handleCustomerEmails(
     if (!workspaceId) return badRequest("missing_workspace_id");
     if (!canAccessWorkspace(actor, workspaceId)) return forbidden("forbidden");
     const status = url.searchParams.get("status")?.trim();
-    const attentionOnly = status === "attention";
-    const result = await env.DB.prepare(
-      `SELECT i.*,
-              customer.display_name AS customer_display_name,
-              contact.display_name AS contact_display_name,
-              (SELECT COUNT(*) FROM customer_email_attachments a WHERE a.ingestion_id=i.id) AS attachment_count,
-              (SELECT COUNT(*) FROM customer_email_note_candidates c WHERE c.ingestion_id=i.id) AS candidate_count,
-              (SELECT COUNT(*) FROM customer_email_note_candidates c WHERE c.ingestion_id=i.id AND c.status='pending') AS pending_candidate_count,
-              (SELECT COUNT(*) FROM customer_email_note_candidates c WHERE c.ingestion_id=i.id AND c.status='applied') AS applied_candidate_count,
-              (SELECT COUNT(*) FROM customer_email_messages m WHERE m.ingestion_id=i.id) AS message_count
-       FROM customer_email_ingestions i
-       LEFT JOIN customers customer ON customer.id=i.customer_id AND customer.workspace_id=i.workspace_id
-       LEFT JOIN contacts contact ON contact.id=i.contact_id AND contact.workspace_id=i.workspace_id
-       WHERE i.workspace_id=?
-         AND (?=1 AND (i.status IN ('failed','needs_match') OR (i.status='processing' AND i.updated_at<=?))
-              OR ?=0 AND (? IS NULL OR i.status=?))
-       ORDER BY i.received_at DESC LIMIT 100`
-    )
-      .bind(
-        workspaceId,
-        attentionOnly ? 1 : 0,
-        customerEmailStaleBeforeISO(),
-        attentionOnly ? 1 : 0,
-        status && !attentionOnly ? status : null,
-        status && !attentionOnly ? status : null
-      )
-      .all();
-    return json(result.results ?? []);
+    const offset = Number(url.searchParams.get("offset") || 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) return badRequest("invalid_offset");
+    return await emailOperations(
+      env,
+      workspaceId,
+      status || null,
+      canAdminWorkspace(actor, workspaceId),
+      offset
+    );
   }
-
+  if (segments[0] === "operations" && segments.length === 4) {
+    if (request.method !== "POST") return methodNotAllowed(["POST"]);
+    return await operateEmail(env, actor, segments[1], segments[2], segments[3], request);
+  }
   if (segments[0] === "deliveries") {
     if (request.method !== "GET") return methodNotAllowed(["GET"]);
     const workspaceId = url.searchParams.get("workspaceId")?.trim() || "";
@@ -175,10 +159,15 @@ export async function handleCustomerEmails(
   if (segments[0] === "ingestions" && candidateId && action === "match") {
     if (request.method !== "POST") return methodNotAllowed(["POST"]);
     const ingestion = await env.DB.prepare(
-      `SELECT workspace_id,status FROM customer_email_ingestions WHERE id=?`
+      `SELECT workspace_id,status,customer_id,conversation_id FROM customer_email_ingestions WHERE id=?`
     )
       .bind(candidateId)
-      .first<{ workspace_id: string; status: string }>();
+      .first<{
+        workspace_id: string;
+        status: string;
+        customer_id: string | null;
+        conversation_id: string | null;
+      }>();
     if (!ingestion) return notFound("Ingestion not found");
     if (!canAccessWorkspace(actor, ingestion.workspace_id)) return forbidden("forbidden");
     if (ingestion.status !== "needs_match" && ingestion.status !== "failed")
@@ -187,6 +176,11 @@ export async function handleCustomerEmails(
     const customerId = typeof body.customerId === "string" ? body.customerId.trim() : "";
     const contactId = typeof body.contactId === "string" ? body.contactId.trim() : "";
     if (!customerId) return badRequest("customer_id_required");
+    if (
+      (ingestion.customer_id && ingestion.customer_id !== customerId) ||
+      (ingestion.conversation_id && !ingestion.customer_id)
+    )
+      return badRequest("association_locked");
     const customer = await env.DB.prepare(`SELECT 1 FROM customers WHERE id=? AND workspace_id=?`)
       .bind(customerId, ingestion.workspace_id)
       .first();
@@ -200,11 +194,12 @@ export async function handleCustomerEmails(
       if (!contact) return badRequest("invalid_contact");
     }
     const now = nowISO();
-    await env.DB.prepare(
-      `UPDATE customer_email_ingestions SET customer_id=?,contact_id=?,status='queued',failure_reason=NULL,updated_at=? WHERE id=? AND workspace_id=?`
+    const matched = await env.DB.prepare(
+      `UPDATE customer_email_ingestions SET customer_id=?,contact_id=?,status='queued',processing_attempts=0,failure_reason=NULL,updated_at=? WHERE id=? AND workspace_id=? AND status IN ('needs_match','failed') AND (customer_id IS NULL OR customer_id=? )`
     )
-      .bind(customerId, contactId || null, now, candidateId, ingestion.workspace_id)
+      .bind(customerId, contactId || null, now, candidateId, ingestion.workspace_id, customerId)
       .run();
+    if (!matched.meta.changes) return badRequest("association_locked");
     await env.EVENT_QUEUE.send({
       source: "ftops",
       type: "customer.email.extract",
