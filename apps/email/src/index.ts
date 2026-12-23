@@ -56,18 +56,24 @@ export default {
         body: doodleRaw || message.raw,
       },
     );
-    if (response.status === 403) {
-      const detail = await response.text();
-      console.warn(
-        JSON.stringify({
-          event: "customer_email_rejected",
-          envelopeFrom: originalEnvelopeFrom,
-          authorizedAs: envelopeFrom,
-          envelopeTo,
-          detail,
-        }),
-      );
+    const data = (await response.json().catch(() => null)) as {
+      id?: string;
+      status?: string;
+      error?: string;
+    } | null;
+    console.info("email_ingress", {
+      route: envelopeTo.startsWith("reply+") ? "reply" : "mailbox",
+      size: message.rawSize,
+      receiptId: data?.id,
+      status: response.status,
+      reason: data?.error?.match(/^[a-z_]+$/)?.[0],
+    });
+    if (response.status === 403 && data?.error !== "invalid_signature") {
       message.setReject("This sender or FTOPS mailbox is not authorized");
+      return;
+    }
+    if (response.status === 400) {
+      message.setReject("Invalid message size or content");
       return;
     }
     if (!response.ok) {
