@@ -68,6 +68,10 @@ describe("ops api proxy allowlist", () => {
   });
 
   it.each([
+    ["GET", "/customer-emails/deliveries", 200],
+    ["POST", "/customer-emails/operations/inquiry/sample/authorize", 200],
+    ["POST", "/customer-emails/operations/inquiry/sample/resend", 403],
+    ["POST", "/customer-emails/inbound", 403],
     ["GET", "/workspaces/ws_123/provisioning/mail", 200],
     ["PUT", "/workspaces/ws_123/provisioning/cabinitron", 200],
     ["DELETE", "/workspaces/ws_123/provisioning/mail", 200],

@@ -15,7 +15,7 @@ describe("customer email ingestion", () => {
     vi.unstubAllGlobals();
   });
 
-  it("preserves workspace isolation, extracts candidates, and attaches email files on apply", async () => {
+  it("automatically records files in the correct workspace without duplicating them on summary approval", async () => {
     const queued: unknown[] = [];
     const aiRun = vi.fn(async () => ({
       response: {
@@ -114,6 +114,12 @@ describe("customer email ingestion", () => {
         .first()
     ).toMatchObject({ original_filename: "dimensions.txt" });
 
+    expect(
+      await db
+        .prepare("SELECT direction,file_state FROM email_correspondence WHERE ingestion_id=?")
+        .bind(received.id)
+        .first()
+    ).toMatchObject({ file_state: "complete" });
     const applied = await apiRequest(env, `/customer-emails/candidates/${candidate!.id}/apply`, {
       method: "POST",
       headers: { "X-Debug-User-Email": "reviewer@example.com" },
@@ -121,7 +127,7 @@ describe("customer email ingestion", () => {
     expect(applied.status).toBe(200);
     const activity = await db
       .prepare(
-        `SELECT id,source,body,created_by FROM customer_activities WHERE customer_id='customer-email'`
+        `SELECT id,source,body,created_by FROM customer_activities WHERE customer_id='customer-email' AND created_by='reviewer@example.com'`
       )
       .first<{ id: string; body: string }>();
     expect(activity).toMatchObject({
@@ -132,10 +138,10 @@ describe("customer email ingestion", () => {
     expect(
       await db
         .prepare(
-          `SELECT original_filename,activity_id FROM customer_note_files WHERE customer_id='customer-email'`
+          `SELECT original_filename,count(*) AS total FROM customer_note_files WHERE customer_id='customer-email'`
         )
         .first()
-    ).toMatchObject({ original_filename: "dimensions.txt", activity_id: activity?.id });
+    ).toMatchObject({ original_filename: "dimensions.txt", total: 1 });
     const repeated = await receiveCustomerEmail(env, {
       raw: forwardedMime("second-forward"),
       forwardingEmail: "owner@example.com",
@@ -155,6 +161,22 @@ describe("customer email ingestion", () => {
       await db.prepare(`SELECT COUNT(*) AS count FROM customer_email_note_candidates`).first()
     ).toMatchObject({ count: 3 });
     expect(aiRun).toHaveBeenCalledTimes(3);
+    const noAi = await receiveCustomerEmail(env, {
+      raw: liveCustomerMime("cc"),
+      forwardingEmail: "client@example.com",
+      envelopeTo: "notes@in.example.com",
+    });
+    await expect(processCustomerEmailIngestion({ ...env, AI: undefined }, noAi.id)).rejects.toThrow(
+      "email_ai_unavailable"
+    );
+    expect(
+      await db
+        .prepare(
+          "SELECT e.direction,i.extraction_state FROM email_correspondence e JOIN customer_email_ingestions i ON i.id=e.ingestion_id WHERE e.ingestion_id=?"
+        )
+        .bind(noAi.id)
+        .first()
+    ).toMatchObject({ direction: "incoming", extraction_state: "failed" });
     const processingList = await apiRequest(
       env,
       "/customer-emails?workspaceId=ws-email&status=ready",
@@ -245,6 +267,56 @@ describe("customer email ingestion", () => {
       failure_reason: null,
     });
     expect(aiRun).toHaveBeenCalled();
+    if (_scenario === "a forwarded sent message") {
+      for (const same of [true, false]) {
+        if (!same)
+          await db
+            .prepare(
+              "INSERT INTO customers (id,workspace_id,display_name,status,created_at,updated_at) VALUES ('second','default','Other','lead',?,?)"
+            )
+            .bind(now, now)
+            .run();
+        await db
+          .prepare(
+            "INSERT INTO contacts (id,workspace_id,customer_id,display_name,email,is_primary,created_at,updated_at,status) VALUES (?, 'default',?,'Participant','partner@example.com',0,?,?, 'active')"
+          )
+          .bind("partner-" + same, same ? "matching-customer" : "second", now, now)
+          .run();
+        const forwarded = await receiveCustomerEmail(env, {
+          raw: textMime([
+            "From: owner@example.com",
+            "To: notes@ops.from-trees.com",
+            "Subject: Forward " + same,
+            "",
+            "Begin forwarded message:",
+            "",
+            "From: client@example.com",
+            "Cc: partner@example.com",
+            "",
+            "A project update " + same,
+          ]),
+          forwardingEmail: "owner@example.com",
+          envelopeTo: "notes@ops.from-trees.com",
+        });
+        await processCustomerEmailIngestion(env, forwarded.id);
+        const row = await db
+          .prepare(
+            "SELECT i.status,e.customer_id,e.contact_id,e.activity_id FROM customer_email_ingestions i LEFT JOIN email_correspondence e ON e.ingestion_id=i.id WHERE i.id=?"
+          )
+          .bind(forwarded.id)
+          .first();
+        expect(row).toMatchObject(
+          same
+            ? {
+                status: "ready",
+                customer_id: "matching-customer",
+                contact_id: null,
+                activity_id: expect.any(String),
+              }
+            : { status: "needs_match", activity_id: null }
+        );
+      }
+    }
     await mf.dispose();
   });
 
@@ -455,6 +527,12 @@ describe("customer email ingestion", () => {
       )
       .bind(received.id)
       .first<{ size_bytes: number; sha256: string; storage_key: string }>();
+    expect(
+      await db
+        .prepare("SELECT file_state FROM email_correspondence WHERE ingestion_id=?")
+        .bind(received.id)
+        .first("file_state")
+    ).toBe("complete");
     expect(attachment).toMatchObject({ size_bytes: 12 * 1024 * 1024 });
     expect(attachment?.sha256).toMatch(/^[a-f0-9]{64}$/);
     expect((await env.R2_CUSTOMER_EMAILS_BUCKET.head(attachment!.storage_key))?.size).toBe(
@@ -462,6 +540,45 @@ describe("customer email ingestion", () => {
     );
     await mf.dispose();
   }, 30_000);
+
+  it("keeps the raw receipt when the queue is unavailable and resumes from the scheduler", async () => {
+    const context = await createTestEnv();
+    if (!context) throw Error("Miniflare unavailable");
+    const { env, db, mf } = context;
+    try {
+      await db.batch([
+        db.prepare(
+          "INSERT INTO email_ingestion_mailboxes VALUES ('qmail','default','notes@example.com',1,NULL,'now','now')"
+        ),
+        db.prepare(
+          "INSERT INTO email_ingestion_forwarders VALUES ('qgrant','default','owner@example.com',1,NULL,'now','now')"
+        ),
+      ]);
+      const send = vi
+        .fn()
+        .mockRejectedValueOnce(Error("unavailable"))
+        .mockResolvedValueOnce(undefined);
+      const queueEnv = { ...env, EVENT_QUEUE: { ...env.EVENT_QUEUE, send } };
+      const row = await receiveCustomerEmail(queueEnv, {
+        raw: sentForwardMime(),
+        forwardingEmail: "owner@example.com",
+        envelopeTo: "notes@example.com",
+      });
+      const saved = await db
+        .prepare(
+          "SELECT raw_storage_key,failure_reason,status FROM customer_email_ingestions WHERE id=?"
+        )
+        .bind(row.id)
+        .first<{ raw_storage_key: string }>();
+      expect(saved).toMatchObject({ status: "queued", failure_reason: "queue_deferred" });
+      expect(await env.R2_CUSTOMER_EMAILS_BUCKET.head(saved!.raw_storage_key)).toBeTruthy();
+      await recoverStaleCustomerEmailIngestions(queueEnv, Date.now() + 11 * 60_000);
+      expect(send).toHaveBeenCalledTimes(2);
+      expect(send.mock.calls[1][0].payload.ingestionId).toBe(row.id);
+    } finally {
+      await mf.dispose();
+    }
+  });
 
   it("surfaces and requeues stale processing records", async () => {
     const queued: unknown[] = [];
@@ -629,6 +746,7 @@ function attachedForwardMime() {
     'Content-Type: message/rfc822; name="original.eml"',
     'Content-Disposition: attachment; filename="original.eml"',
     "",
+    "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=example.com",
     "From: Client <client@example.com>",
     "To: Owner <owner@example.com>",
     "Subject: Project update",
@@ -646,6 +764,7 @@ function largeAttachmentMime(size: number) {
     .replace(/.{76}/g, "$&\r\n");
   return new TextEncoder().encode(
     [
+      "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=example.com",
       "From: Client <client@example.com>",
       "To: notes@in.example.com",
       "Subject: Large drawing",
@@ -670,6 +789,7 @@ function largeAttachmentMime(size: number) {
 
 function liveCustomerMime(mode: "cc" | "bcc") {
   return textMime([
+    "Authentication-Results: mx.cloudflare.net; dmarc=pass header.from=example.com",
     "From: Client <client@example.com>",
     "To: Owner <owner@example.com>",
     ...(mode === "cc" ? ["Cc: notes@ops.from-trees.com"] : []),

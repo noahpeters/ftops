@@ -376,6 +376,14 @@ describe("website intake", () => {
         ],
       });
       expect(emails()[1].attachments[0].content).toHaveLength(Math.ceil(guideBytes / 3) * 4);
+      expect(
+        await db
+          .prepare(
+            "SELECT file_state,direction,submission_id FROM email_correspondence WHERE submission_id=?"
+          )
+          .bind(receipt.submissionId)
+          .first()
+      ).toMatchObject({ direction: "outgoing", file_state: "complete" });
       // A different authenticated member can respond to another inquiry on the same domain.
       await db
         .prepare(
