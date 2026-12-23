@@ -1,3 +1,4 @@
+import { retryFiles } from "./services/correspondence";
 import { retryInquiryReplies } from "./services/inquiryReplyIngestion";
 import { retryCustomerEmailDeliveries } from "./services/customerEmailRouting";
 import { processH2Inquiries } from "./services/h2InquiryQueue";
@@ -84,6 +85,7 @@ export default {
     if (controller.cron === "* * * * *") {
       await Promise.all([
         retryInquiryReplies(env),
+        retryFiles(env),
         retryInquiryMail(env),
         retryCustomerEmailDeliveries(env),
       ]);

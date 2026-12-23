@@ -1,13 +1,18 @@
+import {
+  archive,
+  insertReceipt,
+  recordOriginal,
+  mimeFields,
+  safeReason,
+  copyObject,
+  addresses,
+} from "./correspondence";
+import { requireCloudflareDmarc } from "./emailAuthentication";
 import { resolveEmailRecipient } from "./customerEmailRouting";
 import type { Env } from "../lib/types";
 import { nowISO } from "../lib/utils";
 import { enqueueCustomerNoteFollowUpAnalysis } from "./customerFollowUp";
-import {
-  parseEmailFromR2,
-  type StreamedAttachment,
-  type StreamedEmail,
-  uploadStreamToR2,
-} from "./streamingMime";
+import { parseEmailFromR2, type StreamedAttachment, type StreamedEmail } from "./streamingMime";
 
 const MODEL = "@cf/meta/llama-3.3-70b-instruct-fp8-fast";
 const MAX_RAW_BYTES = 25 * 1024 * 1024;
@@ -103,54 +108,25 @@ export async function receiveCustomerEmail(
     throw new Error("email_size_invalid");
   const forwardingEmail = normalizeEmail(input.forwardingEmail);
   const envelopeTo = normalizeEmail(input.envelopeTo);
-  const mailbox = await resolveEmailRecipient(env, envelopeTo, forwardingEmail);
+  const mailbox = await resolveEmailRecipient(env, envelopeTo, forwardingEmail, true);
 
   const hash = await sha256Hex(input.raw);
-  const existing = await env.DB.prepare(
-    `SELECT id,status FROM customer_email_ingestions WHERE workspace_id=? AND raw_sha256=?`
-  )
-    .bind(mailbox.workspace_id, hash)
-    .first<{ id: string; status: string }>();
-  if (existing) return { ...existing, duplicate: true };
-
   const id = crypto.randomUUID();
-  const now = nowISO();
-  const storageKey = `customer-emails/${mailbox.workspace_id}/${id}.eml`;
+  const storageKey = "customer-emails/" + mailbox.workspace_id + "/" + id + ".eml";
   await env.R2_CUSTOMER_EMAILS_BUCKET.put(storageKey, input.raw, {
     httpMetadata: { contentType: "message/rfc822" },
     customMetadata: { forwardingEmail, envelopeTo, sha256: hash },
   });
-  await env.DB.prepare(
-    `INSERT INTO customer_email_ingestions
-      (id,workspace_id,forwarding_email,envelope_to,raw_storage_key,raw_sha256,raw_size_bytes,status,received_at,created_at,updated_at,conversation_id)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
-  )
-    .bind(
-      id,
-      mailbox.workspace_id,
-      forwardingEmail,
-      envelopeTo,
-      storageKey,
-      hash,
-      input.raw.byteLength,
-      "queued",
-      now,
-      now,
-      now,
-      mailbox.conversation_id
-    )
-    .run();
-  await env.EVENT_QUEUE.send({
-    source: "ftops",
-    type: "customer.email.extract",
-    externalId: id,
-    idempotencyKey: `customer-email/${id}`,
-    payload: { ingestionId: id },
-    receivedAt: now,
+  return await saveReceipt(env, {
+    id,
+    storageKey,
+    mailbox,
+    hash,
+    forwardingEmail,
+    envelopeTo,
+    size: input.raw.byteLength,
   });
-  return { id, status: "queued", duplicate: false };
 }
-
 export async function receiveCustomerEmailStream(
   env: Env,
   input: {
@@ -164,64 +140,85 @@ export async function receiveCustomerEmailStream(
     throw new Error("email_size_invalid");
   const forwardingEmail = normalizeEmail(input.forwardingEmail);
   const envelopeTo = normalizeEmail(input.envelopeTo);
-  const mailbox = await resolveEmailRecipient(env, envelopeTo, forwardingEmail);
+  const mailbox = await resolveEmailRecipient(env, envelopeTo, forwardingEmail, true);
 
   const id = crypto.randomUUID();
   const storageKey = `customer-emails/${mailbox.workspace_id}/${id}.eml`;
-  let uploaded: Awaited<ReturnType<typeof uploadStreamToR2>>;
-  try {
-    uploaded = await uploadStreamToR2(env.R2_CUSTOMER_EMAILS_BUCKET, storageKey, input.raw, {
-      httpMetadata: { contentType: "message/rfc822" },
-      customMetadata: { forwardingEmail, envelopeTo },
-    });
-  } catch (error) {
-    await env.R2_CUSTOMER_EMAILS_BUCKET.delete(storageKey);
-    throw error;
+  const uploaded = await archive(env, storageKey, input);
+  return await saveReceipt(env, {
+    id,
+    storageKey,
+    mailbox,
+    hash: uploaded.sha256,
+    forwardingEmail,
+    envelopeTo,
+    size: input.rawSize,
+  });
+}
+async function saveReceipt(
+  env: Env,
+  r: {
+    id: string;
+    storageKey: string;
+    mailbox: { workspace_id: string; conversation_id: string | null };
+    hash: string;
+    forwardingEmail: string;
+    envelopeTo: string;
+    size: number;
   }
-  if (uploaded.size !== input.rawSize || uploaded.object.size !== input.rawSize) {
-    await env.R2_CUSTOMER_EMAILS_BUCKET.delete(storageKey);
-    throw new Error("email_size_mismatch");
-  }
-  const hash = uploaded.sha256;
-  const existing = await env.DB.prepare(
-    `SELECT id,status FROM customer_email_ingestions WHERE workspace_id=? AND raw_sha256=?`
-  )
-    .bind(mailbox.workspace_id, hash)
-    .first<{ id: string; status: string }>();
-  if (existing) {
-    await env.R2_CUSTOMER_EMAILS_BUCKET.delete(storageKey);
-    return { ...existing, duplicate: true };
-  }
-
+) {
+  const { id, storageKey, mailbox, hash, forwardingEmail, envelopeTo, size } = r;
   const now = nowISO();
-  await env.DB.prepare(
-    `INSERT INTO customer_email_ingestions
+  const inserted = await insertReceipt(
+    env.DB.prepare(
+      `INSERT INTO customer_email_ingestions
       (id,workspace_id,forwarding_email,envelope_to,raw_storage_key,raw_sha256,raw_size_bytes,status,received_at,created_at,updated_at,conversation_id)
-     VALUES (?,?,?,?,?,?,?,?,?,?,?,?)`
-  )
-    .bind(
+     VALUES (?,?,?,?,?,?,?,?,?,?,?,?) ON CONFLICT(workspace_id,raw_sha256) DO NOTHING`
+    ).bind(
       id,
       mailbox.workspace_id,
       forwardingEmail,
       envelopeTo,
       storageKey,
       hash,
-      input.rawSize,
+      size,
       "queued",
       now,
       now,
       now,
       mailbox.conversation_id
+    ),
+    id
+  );
+
+  if (!inserted.meta.changes) {
+    const prior = await env.DB.prepare(
+      "SELECT id,status,raw_storage_key FROM customer_email_ingestions WHERE workspace_id=? AND raw_sha256=? AND envelope_to=? AND forwarding_email=?"
     )
-    .run();
-  await env.EVENT_QUEUE.send({
-    source: "ftops",
-    type: "customer.email.extract",
-    externalId: id,
-    idempotencyKey: `customer-email/${id}`,
-    payload: { ingestionId: id },
-    receivedAt: now,
-  });
+      .bind(mailbox.workspace_id, hash, envelopeTo, forwardingEmail)
+      .first<{ id: string; status: string; raw_storage_key: string }>();
+    if (!prior) throw Error("email_duplicate_route_conflict");
+    if (prior.raw_storage_key !== storageKey)
+      await env.R2_CUSTOMER_EMAILS_BUCKET.delete(storageKey);
+    if (prior.id !== id) return { id: prior.id, status: prior.status, duplicate: true };
+  }
+  try {
+    await env.EVENT_QUEUE.send({
+      source: "ftops",
+      type: "customer.email.extract",
+      externalId: id,
+      idempotencyKey: "customer-email/" + id,
+      payload: { ingestionId: id },
+      receivedAt: now,
+    });
+  } catch {
+    console.warn("customer_email_queue_deferred", { ingestionId: id });
+    await env.DB.prepare(
+      "UPDATE customer_email_ingestions SET failure_reason='queue_deferred' WHERE id=? AND status='queued'"
+    )
+      .bind(id)
+      .run();
+  }
   return { id, status: "queued", duplicate: false };
 }
 
@@ -230,9 +227,13 @@ export async function processCustomerEmailIngestion(env: Env, ingestionId: strin
     .bind(ingestionId)
     .first<Record<string, unknown>>();
   if (!ingestion) throw new Error("email_ingestion_not_found");
-  if (["ready", "applied", "dismissed"].includes(String(ingestion.status))) return;
+  if (
+    ["ready", "applied", "dismissed", "needs_match"].includes(String(ingestion.status)) ||
+    Number(ingestion.processing_attempts) >= 8
+  )
+    return;
   await env.DB.prepare(
-    `UPDATE customer_email_ingestions SET status='processing',updated_at=? WHERE id=?`
+    `UPDATE customer_email_ingestions SET status='processing',processing_attempts=processing_attempts+1,updated_at=? WHERE id=?`
   )
     .bind(nowISO(), ingestionId)
     .run();
@@ -254,16 +255,38 @@ export async function processCustomerEmailIngestion(env: Env, ingestionId: strin
     const candidateEmails = customerAddressCandidates(outer, messages).filter(
       (email) => !internalEmails.has(email)
     );
+    const direct =
+      !ingestion.conversation_id &&
+      !(await env.DB.prepare(
+        "SELECT 1 FROM email_ingestion_forwarders WHERE workspace_id=? AND email=? AND enabled=1"
+      )
+        .bind(ingestion.workspace_id, ingestion.forwarding_email)
+        .first());
+    if (direct) {
+      await requireCloudflareDmarc(
+        env.R2_CUSTOMER_EMAILS_BUCKET,
+        String(ingestion.raw_storage_key),
+        String(ingestion.forwarding_email).split("@")[1]
+      );
+      if (
+        addresses(outer.from).length !== 1 ||
+        firstAddress(outer.from)?.toLowerCase() !== ingestion.forwarding_email
+      )
+        throw Error("email_sender_authentication_failed");
+    }
     const uniqueMatches = new Map<string, { id: string; customer_id: string; email: string }>();
-    for (const senderEmail of candidateEmails) {
+    for (const senderEmail of direct ? [String(ingestion.forwarding_email)] : candidateEmails) {
       const matches = await env.DB.prepare(
-        `SELECT id,customer_id,lower(email) AS email FROM contacts WHERE workspace_id=? AND lower(email)=?`
+        `SELECT id,customer_id,lower(email) AS email FROM contacts WHERE workspace_id=? AND lower(email)=? AND status='active'`
       )
         .bind(ingestion.workspace_id, senderEmail)
         .all<{ id: string; customer_id: string; email: string }>();
       for (const match of matches.results ?? []) uniqueMatches.set(match.id, match);
     }
     const matchedContacts = [...uniqueMatches.values()];
+    // A contact is optional. Do not hold a known customer because two people
+    // on the same account participated or share one address.
+    const customers = new Set(matchedContacts.map((m) => m.customer_id));
     const contact = ingestion.customer_id
       ? {
           id: ingestion.contact_id ? String(ingestion.contact_id) : null,
@@ -271,7 +294,9 @@ export async function processCustomerEmailIngestion(env: Env, ingestionId: strin
         }
       : matchedContacts.length === 1
         ? matchedContacts[0]
-        : null;
+        : customers.size === 1
+          ? { id: null, customer_id: matchedContacts[0].customer_id }
+          : null;
     const primaryMessage = contact
       ? messages.find((message) =>
           matchedContacts.some(
@@ -281,9 +306,11 @@ export async function processCustomerEmailIngestion(env: Env, ingestionId: strin
       : messages[0];
     const now = nowISO();
     await env.DB.prepare(
-      `UPDATE customer_email_ingestions SET original_sender_email=?,original_sender_name=?,contact_id=?,customer_id=?,subject=?,message_id=?,sent_at=?,status=?,failure_reason=?,processed_at=?,updated_at=? WHERE id=?`
+      `UPDATE customer_email_ingestions SET parsed_at=?,authorized_at=?,original_sender_email=?,original_sender_name=?,contact_id=?,customer_id=?,subject=?,message_id=?,sent_at=?,status=?,failure_reason=?,processed_at=?,updated_at=? WHERE id=?`
     )
       .bind(
+        now,
+        now,
         primaryMessage.senderEmail || null,
         primaryMessage.senderName || null,
         contact?.id || null,
@@ -306,6 +333,52 @@ export async function processCustomerEmailIngestion(env: Env, ingestionId: strin
       await deleteAttachments(env.R2_CUSTOMER_EMAILS_BUCKET, uploadedAttachments);
       return;
     }
+    if (!ingestion.conversation_id) {
+      const workspace = String(ingestion.workspace_id);
+      const original = outer.nestedEmails.length
+        ? await parseEmailFromR2(
+            env.R2_CUSTOMER_EMAILS_BUCKET,
+            String(ingestion.raw_storage_key),
+            (_, n) => "customer-email-original/" + ingestionId + "/" + n,
+            true
+          )
+        : { ...outer, attachments: outer.attachments.map((a) => ({ ...a })) };
+      for (const a of original.attachments) recordedAttachmentKeys.add(a.storageKey);
+      const sender = addresses(original.from)[0] || String(ingestion.forwarding_email);
+      const originalId =
+        "email-original-" +
+        (await sha256Hex(
+          new TextEncoder().encode(
+            JSON.stringify([
+              workspace,
+              contact.customer_id,
+              sender,
+              original.messageId || ingestion.raw_sha256,
+            ])
+          ).buffer
+        ));
+      await recordOriginal(env, {
+        ...mimeFields(original),
+        id: originalId,
+        workspace,
+        customer: contact.customer_id,
+        contact: contact.id,
+        ingestion: ingestionId,
+        source: "customer_email",
+        direction: internalEmails.has(sender)
+          ? addressEmails(original.to).some((t) => matchedContacts.some((m) => m.email === t))
+            ? "outgoing"
+            : "forwarded"
+          : "incoming",
+        date: original.date || String(ingestion.received_at),
+        rawKey: String(ingestion.raw_storage_key),
+      });
+    }
+    await env.DB.prepare(
+      "UPDATE customer_email_ingestions SET extraction_state='processing' WHERE id=?"
+    )
+      .bind(ingestionId)
+      .run();
     let attachmentsRecorded = false;
     for (const message of messages) {
       const bodyHash = await sha256Hex(
@@ -375,7 +448,7 @@ export async function processCustomerEmailIngestion(env: Env, ingestionId: strin
       uploadedAttachments.filter((attachment) => !recordedAttachmentKeys.has(attachment.storageKey))
     );
     await env.DB.prepare(
-      `UPDATE customer_email_ingestions SET status='ready',failure_reason=NULL,updated_at=? WHERE id=?`
+      `UPDATE customer_email_ingestions SET status='ready',extraction_state='complete',failure_reason=NULL,updated_at=? WHERE id=?`
     )
       .bind(now, ingestionId)
       .run();
@@ -384,9 +457,9 @@ export async function processCustomerEmailIngestion(env: Env, ingestionId: strin
       env.R2_CUSTOMER_EMAILS_BUCKET,
       uploadedAttachments.filter((attachment) => !recordedAttachmentKeys.has(attachment.storageKey))
     );
-    const reason = error instanceof Error ? error.message : "email_processing_failed";
+    const reason = safeReason(error);
     await env.DB.prepare(
-      `UPDATE customer_email_ingestions SET status='failed',failure_reason=?,updated_at=? WHERE id=?`
+      `UPDATE customer_email_ingestions SET status='failed',extraction_state=CASE WHEN extraction_state='processing' THEN 'failed' ELSE extraction_state END,failure_reason=?,updated_at=? WHERE id=?`
     )
       .bind(reason.slice(0, 500), nowISO(), ingestionId)
       .run();
@@ -401,7 +474,7 @@ export function customerEmailStaleBeforeISO(now = Date.now()) {
 export async function recoverStaleCustomerEmailIngestions(env: Env, now = Date.now()) {
   const stale = await env.DB.prepare(
     `SELECT id FROM customer_email_ingestions
-     WHERE status IN ('queued','processing','failed') AND coalesce(failure_reason,'') NOT IN ('email_routing_loop_or_sender_mismatch','email_routing_loop','email_staff_sender_not_authorized','email_conversation_not_found','email_sender_authentication_failed') AND updated_at<=?
+     WHERE processing_attempts<8 AND status IN ('queued','processing','failed') AND coalesce(failure_reason,'') NOT IN ('email_routing_loop_or_sender_mismatch','email_routing_loop','email_staff_sender_not_authorized','email_conversation_not_found','email_sender_authentication_failed') AND updated_at<=?
      ORDER BY updated_at LIMIT 20`
   )
     .bind(customerEmailStaleBeforeISO(now))
@@ -428,10 +501,10 @@ export async function recoverStaleCustomerEmailIngestions(env: Env, now = Date.n
       });
       requeued += 1;
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "email_recovery_enqueue_failed";
+      const reason = safeReason(error, "email_recovery_enqueue_failed");
       await env.DB.prepare(
         `UPDATE customer_email_ingestions
-         SET status='failed',failure_reason=?,updated_at=? WHERE id=? AND status='queued'`
+         SET status='failed',processing_attempts=processing_attempts+1,failure_reason=?,updated_at=? WHERE id=? AND status='queued'`
       )
         .bind(`email_recovery_enqueue_failed:${reason}`.slice(0, 500), updatedAt, row.id)
         .run();
@@ -448,7 +521,7 @@ async function workspaceInternalEmails(env: Env, workspaceId: string) {
       .bind(workspaceId)
       .all<{ email: string }>(),
     env.DB.prepare(
-      `SELECT lower(email) AS email FROM email_ingestion_forwarders WHERE workspace_id=?`
+      `SELECT lower(email) AS email FROM email_ingestion_forwarders WHERE workspace_id=?1 UNION SELECT lower(email) FROM users WHERE workspace_id=?1 AND ops_enabled=1`
     )
       .bind(workspaceId)
       .all<{ email: string }>(),
@@ -663,7 +736,8 @@ async function attachEmailFilesToNote(
   const rows = await env.DB.prepare(
     `SELECT * FROM customer_email_attachments
      WHERE ingestion_id=? AND workspace_id=? AND applied_activity_id IS NULL
-       AND (? IS NULL OR email_message_id=?)`
+       AND (? IS NULL OR email_message_id=?)
+       AND NOT EXISTS (SELECT 1 FROM email_correspondence e WHERE e.ingestion_id=customer_email_attachments.ingestion_id AND e.workspace_id=customer_email_attachments.workspace_id)`
   )
     .bind(input.ingestionId, input.workspaceId, input.emailMessageId, input.emailMessageId)
     .all<Record<string, unknown>>();
@@ -671,11 +745,8 @@ async function attachEmailFilesToNote(
     const object = await env.R2_CUSTOMER_EMAILS_BUCKET.get(String(row.storage_key));
     if (!object) throw new Error("email_attachment_source_not_found");
     const fileId = crypto.randomUUID();
-    const storageKey = `customers/${input.workspaceId}/${input.customerId}/${input.activityId}/${fileId}-${safeFilename(String(row.original_filename))}`;
-    await env.R2_TASK_FILES_BUCKET.put(storageKey, await object.arrayBuffer(), {
-      httpMetadata: { contentType: String(row.content_type) },
-      customMetadata: { emailIngestionId: input.ingestionId },
-    });
+    const storageKey = `email-protected/customers/${input.workspaceId}/${input.customerId}/${input.activityId}/${fileId}-${safeFilename(String(row.original_filename))}`;
+    await copyObject(env.R2_CUSTOMER_EMAILS_BUCKET, storageKey, object, String(row.content_type));
     await env.DB.batch([
       env.DB.prepare(
         `INSERT INTO customer_note_files

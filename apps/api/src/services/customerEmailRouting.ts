@@ -1,3 +1,13 @@
+import {
+  originalStatements,
+  addresses,
+  readable,
+  mimeFields,
+  persistFiles,
+  encodeObject,
+  safeReason,
+  retryDelay,
+} from "./correspondence";
 import { requireCloudflareDmarc } from "./emailAuthentication";
 import type { Env } from "../lib/types";
 import { parseEmailFromR2, type StreamedEmail, type StreamedAttachment } from "./streamingMime";
@@ -25,7 +35,12 @@ export function conversationAddress(c: Conversation) {
   return `reply+${c.id}@${c.mailbox.split("@")[1]}`;
 }
 
-export async function resolveEmailRecipient(env: Env, recipient: string, sender: string) {
+export async function resolveEmailRecipient(
+  env: Env,
+  recipient: string,
+  sender: string,
+  archiveOnly = false
+) {
   if (recipient.split("@")[0].startsWith("reply+")) {
     const token = recipient.match(/^reply\+([a-f0-9-]{36})@[^@]+$/)?.[1];
     const c = token
@@ -39,7 +54,8 @@ export async function resolveEmailRecipient(env: Env, recipient: string, sender:
           .first<Conversation>()
       : null;
     if (!c || conversationAddress(c) !== recipient) throw new Error("email_mailbox_not_configured");
-    if (sender !== c.customer_email) await authorizedStaffSender(env, c.workspace_id, sender);
+    if (!archiveOnly && sender !== c.customer_email)
+      await authorizedStaffSender(env, c.workspace_id, sender);
     return { workspace_id: c.workspace_id, conversation_id: c.id };
   }
   const mailbox = await env.DB.prepare(
@@ -50,7 +66,7 @@ export async function resolveEmailRecipient(env: Env, recipient: string, sender:
   if (!mailbox) throw new Error("email_mailbox_not_configured");
   const authorized = await env.DB.prepare(
     `SELECT 1 FROM email_ingestion_forwarders WHERE workspace_id=? AND email=? AND enabled=1
-     UNION ALL SELECT 1 FROM contacts WHERE workspace_id=? AND lower(email)=? LIMIT 1`
+     UNION ALL SELECT 1 FROM contacts WHERE workspace_id=? AND lower(email)=? AND status='active' LIMIT 1`
   )
     .bind(mailbox.workspace_id, sender, mailbox.workspace_id, sender)
     .first();
@@ -64,6 +80,13 @@ export async function processCustomerEmailRouting(env: Env, ingestionId: string,
     .bind(ingestionId)
     .first<Record<string, string>>();
   if (!i || (!i.conversation_id && !initial)) return false;
+  if (
+    i.status === "dismissed" ||
+    i.status === "needs_match" ||
+    i.status === "applied" ||
+    Number(i.processing_attempts) >= 8
+  )
+    return true;
   const recorded = await env.DB.prepare(
     `SELECT direction FROM customer_email_route_messages WHERE ingestion_id=?`
   )
@@ -94,7 +117,7 @@ export async function processCustomerEmailRouting(env: Env, ingestionId: string,
     if (initial && !i.conversation_id) {
       // Only direct customer messages are forwarded. Staff archives and Doodle keep their existing behavior.
       const contacts = await env.DB.prepare(
-        `SELECT id,customer_id,lower(email) AS email FROM contacts WHERE workspace_id=? AND lower(email)=?`
+        `SELECT id,customer_id,lower(email) AS email FROM contacts WHERE workspace_id=? AND lower(email)=? AND status='active'`
       )
         .bind(i.workspace_id, normalize(i.forwarding_email))
         .all<{ id: string; customer_id: string; email: string }>();
@@ -144,7 +167,35 @@ export async function processCustomerEmailRouting(env: Env, ingestionId: string,
         .first<Conversation>();
     }
     if (!c) throw new Error("email_conversation_not_found");
-    const sender = normalize(i.forwarding_email);
+    let sender = normalize(i.forwarding_email);
+    if (i.conversation_id) {
+      email = await parseEmailFromR2(
+        env.R2_CUSTOMER_EMAILS_BUCKET,
+        i.raw_storage_key,
+        (_, index) => "customer-email-routing/" + ingestionId + "/" + index,
+        true
+      );
+      const headerSender = addresses(email.from)[0];
+      await env.DB.prepare(
+        "UPDATE customer_email_ingestions SET parsed_at=?,original_sender_email=?,subject=?,preview=? WHERE id=?"
+      )
+        .bind(
+          new Date().toISOString(),
+          headerSender || null,
+          email.subject.slice(0, 500),
+          readable(email).slice(0, 6000),
+          ingestionId
+        )
+        .run();
+      if (headerSender === c.customer_email && sender !== headerSender) {
+        await requireCloudflareDmarc(
+          env.R2_CUSTOMER_EMAILS_BUCKET,
+          i.raw_storage_key,
+          headerSender.split("@")[1]
+        );
+        sender = headerSender;
+      }
+    }
     await resolveEmailRecipient(
       env,
       i.conversation_id ? conversationAddress(c) : c.mailbox,
@@ -153,7 +204,7 @@ export async function processCustomerEmailRouting(env: Env, ingestionId: string,
     const outbound = sender !== c.customer_email;
     const staff = await env.DB.prepare(
       `SELECT DISTINCT s.email FROM email_staff_senders s
-      JOIN users u ON u.workspace_id=s.workspace_id AND lower(u.email)=s.email
+      JOIN users u ON u.workspace_id=s.workspace_id AND lower(u.email)=s.email AND u.ops_enabled=1
       JOIN email_ingestion_forwarders f ON f.workspace_id=s.workspace_id AND f.email=s.email AND f.enabled=1
       WHERE s.workspace_id=? AND s.enabled=1`
     )
@@ -163,10 +214,12 @@ export async function processCustomerEmailRouting(env: Env, ingestionId: string,
       ? [c.customer_email]
       : staff.results.map((s) => s.email).filter((e) => e !== c!.customer_email);
     if (!recipients.length && initial) return false;
-    if (!recipients.length) throw new Error("email_staff_recipients_not_configured");
+
     const from = outbound
       ? await authorizedStaffSender(env, c.workspace_id, sender)
-      : await authorizedStaffSender(env, c.workspace_id, recipients[0]);
+      : recipients.length
+        ? await authorizedStaffSender(env, c.workspace_id, recipients[0])
+        : "";
     if (
       !validEmailAddress(c.customer_email) ||
       c.customer_email.split("@")[1] === c.mailbox.split("@")[1]
@@ -182,6 +235,8 @@ export async function processCustomerEmailRouting(env: Env, ingestionId: string,
     if (
       !singleSender(email.from, sender) ||
       email.headers.has("x-ftops-relay") ||
+      email.headers.has("x-ftops-inquiry-forward") ||
+      email.headers.has("list-id") ||
       (email.headers.has("auto-submitted") && email.headers.get("auto-submitted") !== "no")
     )
       throw new Error("email_routing_loop_or_sender_mismatch");
@@ -204,10 +259,11 @@ export async function processCustomerEmailRouting(env: Env, ingestionId: string,
     const now = new Date().toISOString();
     if (!outbound) {
       const contact = await env.DB.prepare(
-        `SELECT id FROM contacts WHERE workspace_id=? AND customer_id=? AND lower(email)=? LIMIT 1`
+        `SELECT id FROM contacts WHERE workspace_id=? AND customer_id=? AND lower(email)=? AND status='active' GROUP BY customer_id HAVING count(*)=1`
       )
         .bind(c.workspace_id, c.customer_id, c.customer_email)
         .first<{ id: string }>();
+      i.contact_id = contact?.id || "";
       await env.DB.prepare(
         `UPDATE customer_email_ingestions SET customer_id=?,contact_id=? WHERE id=?`
       )
@@ -238,55 +294,21 @@ export async function processCustomerEmailRouting(env: Env, ingestionId: string,
         now
       ),
     ];
-    if (outbound) {
-      statements.push(
-        env.DB.prepare(
-          `INSERT OR IGNORE INTO customer_activities
-        (id,workspace_id,customer_id,activity_type,subject,body,source,occurred_at,created_by,created_at,is_human_authored)
-        SELECT ?,?,?,'note',?,?,'customer_email',?,?,?,1 WHERE EXISTS (SELECT 1 FROM customer_email_route_messages WHERE id=? AND ingestion_id=?)`
-        ).bind(
-          activityId,
-          c.workspace_id,
-          c.customer_id,
-          email.subject,
-          `${email.text || email.html}\n\nFrom: ${from}\nTo: ${c.customer_email}\nConversation: ${c.id}\nSource ingestion: ${ingestionId}\nDelivery tracked in customer_email_deliveries.`,
-          now,
-          sender,
-          now,
-          messageId,
-          ingestionId
-        )
-      );
-      for (const [index, a] of email.attachments.entries()) {
-        const key = `customers/${c.workspace_id}/${c.customer_id}/${activityId}/${ingestionId}/${index}`;
-        const object = await env.R2_CUSTOMER_EMAILS_BUCKET.get(a.storageKey);
-        if (!object) throw new Error("email_attachment_source_not_found");
-        await env.R2_TASK_FILES_BUCKET.put(key, await object.arrayBuffer(), {
-          httpMetadata: { contentType: a.mimeType },
-        });
-        statements.push(
-          env.DB.prepare(
-            `INSERT OR IGNORE INTO customer_note_files
-          (id,workspace_id,customer_id,activity_id,uploaded_by_email,original_filename,content_type,size_bytes,storage_key,sha256,created_at)
-          SELECT ?,?,?,?,?,?,?,?,?,?,? WHERE EXISTS (SELECT 1 FROM customer_email_route_messages WHERE id=? AND ingestion_id=?)`
-          ).bind(
-            `${activityId}-${index}`,
-            c.workspace_id,
-            c.customer_id,
-            activityId,
-            sender,
-            a.filename || "attachment",
-            a.mimeType,
-            a.size,
-            key,
-            a.sha256,
-            now,
-            messageId,
-            ingestionId
-          )
-        );
-      }
-    }
+    const original = {
+      ...mimeFields(email),
+      id: activityId,
+      workspace: c.workspace_id,
+      customer: c.customer_id,
+      conversation: c.id,
+      contact: i.contact_id || null,
+      ingestion: ingestionId,
+      source: "customer_email" as const,
+      direction: outbound ? ("outgoing" as const) : ("incoming" as const),
+      date: email.date || i.received_at,
+      rawKey: i.raw_storage_key,
+      ...(outbound ? { sender: from, to: [c.customer_email], cc: [], actor: sender } : {}),
+    };
+    statements.push(...originalStatements(env, original));
     for (const recipient of recipients) {
       if (!validEmailAddress(recipient) || recipient === conversationAddress(c))
         throw new Error("email_routing_loop");
@@ -305,20 +327,23 @@ export async function processCustomerEmailRouting(env: Env, ingestionId: string,
     }
     statements.push(
       env.DB.prepare(
-        `UPDATE customer_email_ingestions SET conversation_id=?,customer_id=?,status=?,failure_reason=NULL,updated_at=? WHERE id=?`
-      ).bind(c.id, c.customer_id, outbound ? "applied" : i.status, now, ingestionId)
+        `UPDATE customer_email_ingestions SET parsed_at=coalesce(parsed_at,?),authorized_at=?,conversation_id=?,customer_id=?,status=?,failure_reason=NULL,updated_at=? WHERE id=?`
+      ).bind(now, now, c.id, c.customer_id, outbound ? "applied" : i.status, now, ingestionId)
     );
     await env.DB.batch(statements);
+    await persistFiles(env, activityId);
+    if (!recipients.length)
+      await env.DB.prepare(
+        "UPDATE customer_email_ingestions SET routing_error='email_staff_recipients_not_configured' WHERE id=?"
+      )
+        .bind(ingestionId)
+        .run();
     return true;
   } catch (error) {
     await env.DB.prepare(
-      `UPDATE customer_email_ingestions SET status='failed',failure_reason=?,updated_at=? WHERE id=?`
+      `UPDATE customer_email_ingestions SET status='failed',processing_attempts=processing_attempts+1,failure_reason=?,updated_at=? WHERE id=?`
     )
-      .bind(
-        error instanceof Error ? error.message.slice(0, 500) : "email_routing_failed",
-        new Date().toISOString(),
-        ingestionId
-      )
+      .bind(safeReason(error, "email_routing_failed"), new Date().toISOString(), ingestionId)
       .run();
     throw error;
   }
@@ -366,10 +391,10 @@ export async function retryCustomerEmailDeliveries(env: Env) {
   for (const job of jobs.results) {
     const row = await env.DB.prepare(
       `UPDATE customer_email_deliveries SET next_attempt=?,first_attempt=coalesce(first_attempt,?),attempts=attempts+1
-      WHERE id=? AND state='pending' AND next_attempt<=? RETURNING payload`
+      WHERE id=? AND state='pending' AND next_attempt<=? RETURNING payload,attempts`
     )
       .bind(now + 60000, now, job.id, now)
-      .first<{ payload: string }>();
+      .first<{ payload: string; attempts: number }>();
     if (!row) continue;
     try {
       const { attachments, ...mail } = JSON.parse(row.payload) as RelayMail & { to: string };
@@ -412,15 +437,9 @@ export async function retryCustomerEmailDeliveries(env: Env) {
       }
       const encoded = [];
       for (const a of attachments) {
-        const object = await env.R2_CUSTOMER_EMAILS_BUCKET.get(a.storageKey);
-        if (!object) throw new Error("attachment_unavailable");
-        const bytes = new Uint8Array(await object.arrayBuffer());
-        let binary = "";
-        for (let p = 0; p < bytes.length; p += 8192)
-          binary += String.fromCharCode(...bytes.subarray(p, p + 8192));
         encoded.push({
           filename: a.filename || "attachment",
-          content: btoa(binary),
+          content: await encodeObject(env.R2_CUSTOMER_EMAILS_BUCKET, a.storageKey),
           content_type: a.mimeType,
           ...(a.contentId ? { content_id: a.contentId } : {}),
         });
@@ -444,11 +463,22 @@ export async function retryCustomerEmailDeliveries(env: Env) {
         .bind(receipt.id, job.id)
         .run();
     } catch (error) {
-      const reason = error instanceof Error ? error.message : "email_delivery_failed";
-      await env.DB.prepare(`UPDATE customer_email_deliveries SET last_error=? WHERE id=?`)
-        .bind(reason, job.id)
+      const reason = safeReason(error, "email_delivery_failed");
+      await env.DB.prepare(
+        `UPDATE customer_email_deliveries SET last_error=?,next_attempt=?,state=? WHERE id=? AND state='pending' AND attempts=?`
+      )
+        .bind(
+          reason,
+          Date.now() + retryDelay(row.attempts),
+          row.attempts >= 8 ? "needs_review" : "pending",
+          job.id,
+          row.attempts
+        )
         .run();
-      console.error("customer_email_delivery_pending", { deliveryId: job.id, reason });
+      console.error("customer_email_delivery_pending", {
+        messageId: job.id.split("/").slice(0, 2).join("/"),
+        reason,
+      });
     }
   }
 }
