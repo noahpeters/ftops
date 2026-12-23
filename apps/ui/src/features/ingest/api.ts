@@ -53,7 +53,27 @@ export type EmailIngestionSummary = {
   id: string;
   workspace_id: string;
   forwarding_email: string;
-  envelope_to: string;
+  kind: "ingestion" | "inquiry" | "response";
+  conversation_id: string | null;
+  submission_id: string | null;
+  activity_id: string | null;
+  parsed_at: string | null;
+  authorized_at: string | null;
+  recorded_at: string | null;
+  file_state: string | null;
+  file_error: string | null;
+  extraction_state: string | null;
+  attempts: number;
+  preview: string | null;
+  age_seconds: number | null;
+  can_review: number;
+  deliveries: {
+    state: string;
+    provider_id?: string;
+    error?: string;
+    attempts?: number;
+    next_attempt?: number;
+  }[];
   original_sender_email: string | null;
   original_sender_name: string | null;
   contact_id: string | null;
@@ -61,7 +81,18 @@ export type EmailIngestionSummary = {
   customer_id: string | null;
   customer_display_name: string | null;
   subject: string | null;
-  status: "queued" | "processing" | "needs_match" | "ready" | "applied" | "dismissed" | "failed";
+  status:
+    | "queued"
+    | "processing"
+    | "needs_match"
+    | "ready"
+    | "applied"
+    | "dismissed"
+    | "failed"
+    | "sent"
+    | "needs_review"
+    | "recorded"
+    | "pending";
   failure_reason: string | null;
   received_at: string;
   processed_at: string | null;
@@ -73,7 +104,11 @@ export type EmailIngestionSummary = {
   message_count: number;
 };
 
-export async function listEmailIngestions(params: { workspaceId: string; status?: string }) {
+export async function listEmailIngestions(params: {
+  workspaceId: string;
+  offset?: number;
+  status?: string;
+}) {
   return await fetchJson<EmailIngestionSummary[]>(buildUrl("/customer-emails", params));
 }
 
@@ -87,5 +122,22 @@ export async function retryEmailIngestion(ingestion: EmailIngestionSummary) {
         contactId: ingestion.contact_id,
       }),
     }
+  );
+}
+
+export function operateEmail(
+  item: EmailIngestionSummary,
+  action: "authorize" | "dismiss" | "files" | "recover"
+) {
+  return fetchJson(
+    buildUrl(
+      "/customer-emails/operations/" +
+        item.kind +
+        "/" +
+        encodeURIComponent(action === "files" ? item.activity_id! : item.id) +
+        "/" +
+        action
+    ),
+    { method: "POST", body: JSON.stringify({ workspaceId: item.workspace_id, apply: true }) }
   );
 }

@@ -70,7 +70,12 @@ const ALLOWLIST: AllowlistEntry[] = [
     methods: new Set(["POST"]),
     pattern: /^\/customer-emails\/candidates\/[^/]+\/(?:apply|dismiss)$/,
   },
-  { methods: new Set(["GET"]), pattern: /^\/customer-emails$/ },
+  { methods: new Set(["GET"]), pattern: /^\/customer-emails(?:\/deliveries)?$/ },
+  {
+    methods: new Set(["POST"]),
+    pattern:
+      /^\/customer-emails\/operations\/(?:inquiry|ingestion|response)\/[\w-]+\/(?:authorize|dismiss|files|recover)$/,
+  },
   { methods: new Set(["POST"]), pattern: /^\/customer-emails\/ingestions\/[^/]+\/match$/ },
   { methods: new Set(["GET", "POST"]), pattern: /^\/customer-emails\/(?:mailboxes|forwarders)$/ },
   { methods: new Set(["GET", "POST"]), pattern: /^\/customers\/[^/]+\/qualification$/ },

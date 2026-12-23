@@ -1,4 +1,5 @@
 "use client";
+import { EmailBody } from "./EmailBody";
 import { WorkspacePage } from "~/components/WorkspacePage";
 import {
   CustomerDirectory,
@@ -727,7 +728,13 @@ export function CustomersPanel({
         className={stylex(styles.record)}
         ref={activity.id === noteReceipt?.noteId ? latestNoteRef : undefined}
       >
-        <strong>{activity.subject}</strong>
+        <strong>
+          {activity.direction ? activity.direction + " · " : ""}
+          {activity.subject}
+        </strong>
+        {activity.file_state && activity.file_state !== "complete" && (
+          <span>Attachment storage {activity.file_state}</span>
+        )}
         {noteFeedback(activity.id)}
         <span className={stylex(styles.muted)}>
           {activity.created_by ? `by ${activity.created_by} · ` : ""}
@@ -735,7 +742,13 @@ export function CustomersPanel({
         </span>
         {activity.body && (
           <div className={stylex(styles.markdown)}>
-            {activity.source === "website" ? (
+            {activity.direction || activity.source === "inquiry_reply" ? (
+              <EmailBody
+                text={activity.body}
+                files={attachments}
+                preview={(id) => buildUrl("/customer-files/" + encodeURIComponent(id) + "/preview")}
+              />
+            ) : activity.source === "website" ? (
               <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{activity.body}</p>
             ) : (
               <Markdown>{activity.body}</Markdown>
@@ -1125,11 +1138,11 @@ export function CustomersPanel({
                     </div>
                     {!!detail.emailNoteCandidates?.length && (
                       <Panel
-                        title="Email note suggestions"
+                        title="Optional email summaries"
                         actions={<Badge>{detail.emailNoteCandidates.length}</Badge>}
                       >
                         <p className={stylex(styles.muted)}>
-                          Review information from forwarded emails before adding it to Notes.
+                          Matched emails are recorded automatically. Add a summary only if it helps.
                         </p>
                         {detail.emailNoteCandidates.map((candidate) => (
                           <article key={candidate.id} className={stylex(styles.record)}>
@@ -1161,7 +1174,7 @@ export function CustomersPanel({
                                 isDisabled={reviewingEmailCandidateId === candidate.id}
                                 onPress={() => void reviewEmailCandidate(candidate.id, "apply")}
                               >
-                                Apply to notes
+                                Add summary to notes
                               </Button>
                               <Button
                                 variant="ghost"
