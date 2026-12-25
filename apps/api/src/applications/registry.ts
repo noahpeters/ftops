@@ -8,13 +8,24 @@ export type Client = {
   scopes: string[];
 };
 
+export const directoryScopes = ["connection:verify", "customers:sync"];
+// Each client presents one exact permission set at consent. Partial grants
+// cannot be requested or redeemed, including requests pending during rollout.
+export function allowedScopes(client: Client, scopes: unknown): scopes is string[] {
+  return (
+    Array.isArray(scopes) &&
+    scopes.length === client.scopes.length &&
+    scopes.every((scope, i) => scope === client.scopes[i])
+  );
+}
+
 // Each client has a dedicated authenticated channel. Never dispatch by a submitted clientId.
 export const applicationClients: Record<string, Client> = {
   cabinitron: {
     id: "cabinitron",
     name: "Cabinitron",
     redirectUri: "https://cabinitron.com/api/applications/callback",
-    scopes: ["connection:verify"],
+    scopes: directoryScopes,
   },
 };
 

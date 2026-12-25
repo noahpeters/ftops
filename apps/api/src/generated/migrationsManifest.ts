@@ -55,7 +55,8 @@ export const MIGRATIONS = [
   "0053_correspondence.sql",
   "0054_customer_events.sql",
   "0055_event_files.sql",
-  "0056_application_authorization.sql"
+  "0056_application_authorization.sql",
+  "0057_directory_sync.sql"
 ] as const;
-export const LATEST_MIGRATION = "0056_application_authorization.sql";
-export const MIGRATIONS_COUNT = 56;
+export const LATEST_MIGRATION = "0057_directory_sync.sql";
+export const MIGRATIONS_COUNT = 57;

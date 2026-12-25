@@ -3,7 +3,15 @@ import { sha256Hex } from "../lib/hash";
 import { json } from "../lib/http";
 import { staffIdentity } from "../lib/staffIdentity";
 import type { Env } from "../lib/types";
-import { applicationClients, fail, payload, randomSecret, revoke, validString } from "./registry";
+import {
+  allowedScopes,
+  applicationClients,
+  fail,
+  payload,
+  randomSecret,
+  revoke,
+  validString,
+} from "./registry";
 
 type Pending = {
   client_id: string;
@@ -31,7 +39,8 @@ async function consent(request: Request, env: Env, actor: Actor, body: Record<st
     .first<Pending>();
   if (!row) return expired();
   const client = applicationClients[row.client_id];
-  if (!client) return forbidden();
+  const scopes: unknown = JSON.parse(row.scopes);
+  if (!client || !allowedScopes(client, scopes)) return forbidden();
 
   // A workspace-scoped staff session may never use a global administrator flag to
   // escape its sign-in boundary. Other workspaces require their own sign-in.
@@ -51,10 +60,11 @@ async function consent(request: Request, env: Env, actor: Actor, body: Record<st
       applicationName: client.name,
       externalWorkspaceName: row.external_workspace_name,
       externalWorkspaceId: row.external_workspace_id,
-      scopes: JSON.parse(row.scopes),
+      scopes,
       workspaces,
       expiresAt: new Date(row.expires_at * 1000).toISOString(),
     });
+  if (body.scopes !== undefined) return fail();
   const redirect = new URL(client.redirectUri);
   redirect.searchParams.set("state", row.state);
   if (body.decision === "cancel") {

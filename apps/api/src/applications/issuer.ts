@@ -1,8 +1,10 @@
+import { directoryOperation, directoryPayload } from "./directory";
 import { sha256Hex } from "../lib/hash";
 import { json } from "../lib/http";
 import { noStore } from "../lib/security";
 import type { Env } from "../lib/types";
 import {
+  allowedScopes,
   challenge,
   type Client,
   fail,
@@ -36,10 +38,7 @@ async function push(env: Env, client: Client, body: Body) {
     !secret(codeChallenge) ||
     !secret(refreshChallenge) ||
     codeChallenge === refreshChallenge ||
-    !Array.isArray(scopes) ||
-    scopes.length !== 1 ||
-    scopes[0] !== "connection:verify" ||
-    !client.scopes.includes(scopes[0]) ||
+    !allowedScopes(client, scopes) ||
     (expectedWorkspaceId != null && !validString(expectedWorkspaceId))
   )
     return fail();
@@ -96,8 +95,8 @@ async function exchange(env: Env, client: Client, body: Body) {
     await sha256Hex(body.code),
     await challenge(body.codeVerifier),
   ];
-  const valid = `client_id=? AND installation_id=? AND external_workspace_id=? AND code_hash=? AND code_challenge=? AND expires_at>?`;
-  proof.push(Math.floor(Date.now() / 1000));
+  const valid = `client_id=? AND installation_id=? AND external_workspace_id=? AND code_hash=? AND code_challenge=? AND expires_at>? AND scopes=?`;
+  proof.push(Math.floor(Date.now() / 1000), JSON.stringify(client.scopes));
   const id = crypto.randomUUID();
 
   // D1 batches are atomic. Only one exchange can consume the code. The same predicate
@@ -178,11 +177,13 @@ async function authenticated(
     .first<Grant>();
   if (!grant) return invalidGrant();
   if (grant.status !== "connected") return fail("revoked", 401);
-  if (
-    !client.scopes.includes("connection:verify") ||
-    !identity(grant).scopes.includes("connection:verify")
-  )
-    return fail("forbidden", 403);
+  const scopes: unknown = JSON.parse(grant.scopes);
+  // Incomplete grants can be retired, never used as a connected service.
+  // Issuing a token for revocation preserves the original scope list.
+  if (!allowedScopes(client, scopes)) {
+    if (!Array.isArray(scopes) || !["token", "revoke"].includes(operation))
+      return fail("forbidden", 403);
+  }
 
   if (operation === "token") {
     if (body.grantType !== "refresh_token" || !secret(body.refreshToken)) return invalidGrant();
@@ -213,15 +214,32 @@ async function authenticated(
     return fail("expired", 401);
   }
   if (operation === "revoke") return await revoke(env, grant.id, grant.workspace_id, client.id);
+  if (operation === "customers") {
+    if (!scopes.includes("customers:sync")) return fail("forbidden", 403);
+    if (!validString(body.installationId) || !validString(body.externalWorkspaceId))
+      return invalidGrant();
+    return await directoryOperation(
+      env,
+      {
+        authorizationId: grant.id,
+        workspaceId: grant.workspace_id,
+        clientId: client.id,
+        externalWorkspaceId: body.externalWorkspaceId,
+        installationId: body.installationId,
+      },
+      body
+    );
+  }
   const result = await verified(env, grant.id).run();
   return result.meta.changes ? json(identity(grant)) : fail("revoked", 401);
 }
 
 async function dispatch(request: Request, env: Env, client: Client) {
   const url = new URL(request.url);
-  const operation = url.pathname.match(/^\/v1\/(requests|token|verify|revoke)$/)?.[1];
+  const operation = url.pathname.match(/^\/v1\/(requests|token|verify|revoke|customers)$/)?.[1];
   if (request.method !== "POST" || !operation || url.search) return fail();
-  const body = await payload(request);
+  const body = operation === "customers" ? await directoryPayload(request) : await payload(request);
+  if (!body) return fail("too_large", 413);
   if (
     !validString(body.installationId) ||
     !validString(body.externalWorkspaceId) ||
@@ -253,6 +271,7 @@ async function dispatch(request: Request, env: Env, client: Client) {
     return await exchange(env, client, body);
   }
   if (
+    operation !== "customers" &&
     !only(
       "workspaceId",
       "authorizationId",

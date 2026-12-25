@@ -13,12 +13,17 @@ const code = await build({
   format: "esm",
   write: false,
 });
-const { callbackUrl, supported, handleApiProxyRequest } = await import(
+const { callbackUrl, supported, permissions, handleApiProxyRequest } = await import(
   "data:text/javascript;base64," + Buffer.from(code.outputFiles[0].contents).toString("base64")
 );
 
-test("consent is specific to connection verification and code or cancellation callbacks", () => {
-  assert.ok(supported(["connection:verify"]));
+test("consent requires the full customer connection and validates callbacks", () => {
+  assert.ok(!supported(["connection:verify"]));
+  assert.ok(supported(["connection:verify", "customers:sync"]));
+  assert.ok(!supported(["customers:sync"]));
+  assert.ok(!supported(["connection:verify", "customers:sync", "admin"]));
+  assert.equal(permissions(["connection:verify"]), "Verify the connection");
+  assert.match(permissions(["connection:verify", "customers:sync"]), /create and update customers/);
   assert.ok(!supported(["connection:verify", "unrequested"]));
   assert.ok(!supported([]));
   const callback = "https://external.example.test/return?state=s";
@@ -72,6 +77,7 @@ test("only the verified staff binding can dispatch grant requests, without spoof
     403
   );
   for (const [path, method] of [
+    ["/customer-access", "POST"],
     ["/revoke", "GET"],
     ["", "DELETE"],
     ["", "PATCH"],
