@@ -70,7 +70,9 @@ export async function handleCustomerFiles(
   return methodNotAllowed(["GET", "PATCH"]);
 }
 
-function canPreviewInline(file: CustomerFileRow): boolean {
+type FileDescriptor = Pick<CustomerFileRow, "content_type" | "original_filename" | "storage_key">;
+
+export function canPreviewInline(file: FileDescriptor): boolean {
   const contentType = file.content_type.toLowerCase();
   return [
     "application/pdf",
@@ -87,11 +89,18 @@ async function streamFile(
   file: CustomerFileRow,
   disposition: "inline" | "attachment"
 ): Promise<Response> {
-  const object = await (
-    file.storage_key.startsWith("email-protected/")
-      ? env.R2_CUSTOMER_EMAILS_BUCKET
-      : env.R2_TASK_FILES_BUCKET
-  ).get(file.storage_key);
+  const bucket = file.storage_key.startsWith("email-protected/")
+    ? env.R2_CUSTOMER_EMAILS_BUCKET
+    : env.R2_TASK_FILES_BUCKET;
+  return await streamProtectedFile(bucket, file, disposition);
+}
+
+export async function streamProtectedFile(
+  bucket: R2Bucket,
+  file: FileDescriptor,
+  disposition: "inline" | "attachment"
+): Promise<Response> {
+  const object = await bucket.get(file.storage_key);
   if (!object) return notFound("File not found");
   return new Response(object.body, {
     headers: {

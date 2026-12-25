@@ -8,14 +8,14 @@ import { route } from "../../src/lib/router";
 
 const migrationsDir = join(process.cwd(), "migrations");
 
-export async function createTestEnv(options?: { env?: Record<string, unknown> }) {
+export async function createTestEnv(options?: { env?: Record<string, unknown>; script?: string }) {
   const canListen = await canListenOnLocalhost();
   if (!canListen) {
     return null;
   }
   try {
     const mf = new Miniflare({
-      script: "export default { fetch() { return new Response('ok'); } }",
+      script: options?.script ?? "export default { fetch() { return new Response('ok'); } }",
       modules: true,
       // Tests use local bindings and do not need live request.cf metadata.
       cf: false,
