@@ -41,7 +41,17 @@
           "const": "https://cabinitron.com/api/applications/callback"
         },
         "scopes": {
-          "const": ["connection:verify", "customers:sync"]
+          "const": [
+            "connection:verify",
+            "customers:sync",
+            "event:create",
+            "event:read",
+            "customer:lookup",
+            "customer:associate",
+            "attachment:upload",
+            "attachment:read",
+            "event:correct"
+          ]
         },
         "state": {
           "type": "string",
@@ -177,7 +187,12 @@
           "maxLength": 256
         }
       },
-      "required": ["installationId", "externalWorkspaceId", "authorizationId", "workspaceId"],
+      "required": [
+        "installationId",
+        "externalWorkspaceId",
+        "authorizationId",
+        "workspaceId"
+      ],
       "additionalProperties": false
     },
     "requestResult": {
@@ -210,7 +225,17 @@
           "maxLength": 256
         },
         "scopes": {
-          "const": ["connection:verify", "customers:sync"]
+          "const": [
+            "connection:verify",
+            "customers:sync",
+            "event:create",
+            "event:read",
+            "customer:lookup",
+            "customer:associate",
+            "attachment:upload",
+            "attachment:read",
+            "event:correct"
+          ]
         }
       },
       "required": ["authorizationId", "workspaceId", "workspaceName", "scopes"],
@@ -235,7 +260,17 @@
           "maxLength": 256
         },
         "scopes": {
-          "const": ["connection:verify", "customers:sync"]
+          "const": [
+            "connection:verify",
+            "customers:sync",
+            "event:create",
+            "event:read",
+            "customer:lookup",
+            "customer:associate",
+            "attachment:upload",
+            "attachment:read",
+            "event:correct"
+          ]
         },
         "accessToken": {
           "type": "string",

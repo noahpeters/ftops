@@ -5,7 +5,7 @@ import type { Env } from "../lib/types";
 import { nowISO } from "../lib/utils";
 import type { DirectoryScope, SharedCustomer } from "./directory";
 import { phoneDigits, projection, versionSql } from "./directoryProjection";
-import { directoryScopes, fail } from "./registry";
+import { applicationScopes, fail } from "./registry";
 
 // The duplicate check belongs in the same D1 transaction as the creation.
 // A candidate only triggers staff review. Nothing here picks a matching ID.
@@ -43,7 +43,7 @@ export async function writeDirectory(
 ) {
   const { workspaceId, authorizationId, clientId, installationId, externalWorkspaceId } = scope;
   const context = [workspaceId, clientId, installationId, externalWorkspaceId];
-  const grant = [authorizationId, ...context, JSON.stringify(directoryScopes)];
+  const grant = [authorizationId, ...context, JSON.stringify(applicationScopes)];
   const kind = create ? "create" : "update";
   const fingerprint = await sha256Hex(stableStringify({ kind, localId, profile }));
   const now = nowISO(),
