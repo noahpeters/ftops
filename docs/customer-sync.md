@@ -2,7 +2,7 @@
 
 ## Audit and model decisions before implementation
 
-The private ApplicationApi and StaffApi boundaries landed in FTOPS #66 (9e1eb40). Cabinitron foundation d8678dfa landed in main bc826760. The registered client requests connection checks and directory access together. The existing workspace selection and consent grant both in one authorization. Verify the signed-in administrator and exact installation at consent and validate both scopes during the callback. No separate approval process.
+The private ApplicationApi and StaffApi boundaries landed in FTOPS #66 (9e1eb40). Cabinitron foundation d8678dfa landed in main bc826760. The registered client requests connection, customer and event permissions together. The existing workspace selection and consent grant them in one authorization. Verify the signed-in administrator and exact installation at consent and validate both scopes during the callback. No separate approval process.
 
 FTOPS migrations 0020/23/27 store global IDs scoped by workspace. Cabinitron 0026 uses tenant/id composite keys and increments a customer version on every staff edit including child edits. Both have lead/active/completed/archived customers and active/inactive/archived contacts. Map displayName, companyName, primaryContactId, status and contact displayName, role, phone and email. First and last components, CRM notes, acquisition fields and contact marketing permissions stay in FTOPS. Cabinitron notes, review flags, legacy identifiers and address labels stay local. Map address types billing/shipping/project_site/other, structured postal fields and primary by type. FTOPS currently lacks address archival. Add a backend archive marker and preserve the record. FTOPS has no canonical merge route. Cabinitron merges retain aliases, copy children to new IDs, and retain prior document references. Guard against joining two different remote identities.
 
@@ -12,7 +12,7 @@ Cabinitron Customers manages directory and profile. CustomerPicker is shared by 
 
 ## Shared protocol
 
-Private POST /v1/customers with the existing verified bearer plus {installationId,externalWorkspaceId,authorizationId,workspaceId,action,...}. All operations require customers:sync in the current workspace authorization. The ordinary connection request carries ["connection:verify","customers:sync"]. Return {error:"forbidden"} 403 on missing grant, 409 {error:"conflict"} stale version or payload conflict, 409 {error:"possible_match"} on creation requiring explicit confirmation.
+Private POST /v1/customers with the existing verified bearer plus {installationId,externalWorkspaceId,authorizationId,workspaceId,action,...}. All operations require customers:sync in the current workspace authorization. The ordinary connection request carries the full [workspace permissions](connected-applications.md#workspace-permissions). Return {error:"forbidden"} 403 on missing grant, 409 {error:"conflict"} stale version or payload conflict, 409 {error:"possible_match"} on creation requiring explicit confirmation.
 
 Customer = {id:string,version:number,displayName:string,companyName:string,status,primaryContactId:string|null,contacts:Contact[],addresses:Address[]}. Contacts and addresses use exactly services/customer.ts CustomerContact and CustomerAddress except omit label. Empty optional text is "". Mutation new child IDs use "new:"+localId with primary referencing same. Existing canonical child IDs must belong to this customer. A successful write returns {customer,assigned:Record<string,string>} mapping new:… keys to assigned canonical IDs.
 - search {q:string,offset:number} -> {items:Customer[],more:boolean} bounded to 15. Include archived. Search name/company, contacts, email, normalized telephone and address.
@@ -28,10 +28,10 @@ Base /t/{slug}/api/customers/sync. GET base optionally ?localId=... returns {ena
 
 ## Rollout and access
 
-Deploy the FTOPS migration 0057, issuer and staff proxy first, then Cabinitron 0105 and consumer through the ordinary release process. One connection authorizes the business's staff and service to read the workspace directory, create canonical records and update shared fields and lifecycle. It never authorizes activity, marketing consent, messaging, billing or documents.
+Deploy the FTOPS migration 0057, issuer and staff proxy first, then Cabinitron 0105 and consumer through the ordinary release process. One connection authorizes the business's staff and service to read the workspace directory, create canonical records and update shared fields and lifecycle. The same authorization includes event and attachment permissions for future use. Directory synchronization excludes activity, marketing consent, messaging, billing and documents.
 
 1. In Cabinitron, open Connected applications, choose Add app, select FTOPS and choose Connect.
-2. Sign in, select the FTOPS workspace you administer, review the business and customer permissions and authorize once.
+2. Sign in, select the FTOPS workspace you administer, review the business and requested permissions and authorize once.
 3. The callback verifies the scoped authorization and persists the workspace and credentials. Search and synchronization are available immediately. The installation has no scheduled expiration. Signing out does not interrupt scheduled synchronization. The adapter obtains a short-lived bearer for each operation, retries an expired bearer once and treats repeated expiry as temporary unavailability. A health check is optional. No manual API action or subsequent permission step is needed.
 4. Disable suspends local use. Reconnect renews the same installation and keeps its workspace and mappings. Uninstall disconnects it. FTOPS administrators can revoke from the existing integrations screen. Local records and documents remain available. A new installation has independent mappings even for the same workspace.
 
@@ -71,7 +71,7 @@ Persist the exact immutable operation before contacting the issuer. A scoped ope
 
 The existing 30-minute maintenance job checks up to four installations in least-recently-checked order. Each pass consumes up to 100 changed IDs, marks existing links only, and handles up to eight due rows using a batched read. Two old links per pass can be rechecked after a day to catch missed notifications. Local saves also request background processing. Private requests have five-second timeouts. A transient error retains the command with exponential retry starting at 30 seconds and capped at six hours, subject to the schedule. Recovery time depends on backlog. Use staff retry for pending or failed records after correcting invalid input or service access. Inspect installation status, last error class, cursor and pending counts by business and installation. No customer payload is required for diagnostics. For withdrawal or invalid credentials restore explicit access before retrying.
 
-Historical estimates, approvals, invoices, signatures, PDFs, payment records and customer snapshots remain outside these writes. New document preparation resolves the current local record. Any future event capability would need independent consent and could resolve a linked canonical ID through tenant, installation and surviving local ID. No event is emitted here.
+Historical estimates, approvals, invoices, signatures, PDFs, payment records and customer snapshots remain outside these writes. New document preparation resolves the current local record. Future event operations could resolve a linked canonical ID through tenant, installation and surviving local ID. No event is emitted here.
 
 ## Synthetic verification
 

@@ -19,7 +19,24 @@ const { callbackUrl, supported, permissions, handleApiProxyRequest } = await imp
 
 test("consent requires the full customer connection and validates callbacks", () => {
   assert.ok(!supported(["connection:verify"]));
-  assert.ok(supported(["connection:verify", "customers:sync"]));
+  const full = [
+    "connection:verify",
+    "customers:sync",
+    "event:create",
+    "event:read",
+    "customer:lookup",
+    "customer:associate",
+    "attachment:upload",
+    "attachment:read",
+    "event:correct",
+  ];
+  assert.ok(supported(full));
+  assert.ok(!supported(["connection:verify", "customers:sync"]));
+  for (const scope of full) assert.ok(!supported(full.filter((s) => s !== scope)));
+  assert.ok(!supported([...full, "staff:admin"]));
+  assert.match(permissions(full), /Publish customer events/);
+  assert.match(permissions(full), /Upload event attachments/);
+  assert.match(permissions(full), /retract this application/);
   assert.ok(!supported(["customers:sync"]));
   assert.ok(!supported(["connection:verify", "customers:sync", "admin"]));
   assert.equal(permissions(["connection:verify"]), "Verify the connection");

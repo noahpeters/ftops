@@ -8,7 +8,19 @@ export type Client = {
   scopes: string[];
 };
 
-export const directoryScopes = ["connection:verify", "customers:sync"];
+// Keep consent explicit. New event API permissions require a deliberate change
+// here and a new grant before the binding can exercise them.
+export const applicationScopes = [
+  "connection:verify",
+  "customers:sync",
+  "event:create",
+  "event:read",
+  "customer:lookup",
+  "customer:associate",
+  "attachment:upload",
+  "attachment:read",
+  "event:correct",
+];
 // Each client presents one exact permission set at consent. Partial grants
 // cannot be requested or redeemed, including requests pending during rollout.
 export function allowedScopes(client: Client, scopes: unknown): scopes is string[] {
@@ -25,7 +37,7 @@ export const applicationClients: Record<string, Client> = {
     id: "cabinitron",
     name: "Cabinitron",
     redirectUri: "https://cabinitron.com/api/applications/callback",
-    scopes: directoryScopes,
+    scopes: applicationScopes,
   },
 };
 

@@ -16,18 +16,37 @@ export function callbackUrl(value: string, approved: boolean) {
   return url.href;
 }
 
+const workspacePermissions = [
+  "connection:verify",
+  "customers:sync",
+  "event:create",
+  "event:read",
+  "customer:lookup",
+  "customer:associate",
+  "attachment:upload",
+  "attachment:read",
+  "event:correct",
+];
+
 export function supported(scopes: string[]) {
-  return scopes[0] === "connection:verify" && scopes.length === 2 && scopes[1] === "customers:sync";
+  return (
+    scopes.length === workspacePermissions.length &&
+    scopes.every((value, index) => value === workspacePermissions[index])
+  );
 }
 
+const labels: Record<string, string> = {
+  "connection:verify": "Verify the connection",
+  "customers:sync": "Search, create and update customers, contacts and addresses",
+  "event:create": "Publish customer events",
+  "event:read": "Read this application's events and receipts",
+  "customer:lookup": "Look up customer identities",
+  "customer:associate": "Associate events with customers",
+  "attachment:upload": "Upload event attachments",
+  "attachment:read": "Read this application's attachments",
+  "event:correct": "Correct, supersede or retract this application's events",
+};
+
 export function permissions(scopes: string[]) {
-  return scopes
-    .map((scope) =>
-      scope === "connection:verify"
-        ? "Verify the connection"
-        : scope === "customers:sync"
-          ? "search, create and update customers, contacts and addresses"
-          : scope
-    )
-    .join(", ");
+  return scopes.map((scope) => labels[scope] ?? scope).join(" · ");
 }

@@ -12,12 +12,12 @@ Credential Broker provisions the existing workspace encryption key per Worker. I
 
 All private calls use POST JSON https://application.internal/v1/<operation> over binding CONNECTED_APPLICATIONS to service ftops entrypoint ApplicationApi (trusted registered client cabinitron). Successful replies are JSON without envelope. Errors {error:string} with status 400 invalid_request, 401 invalid_grant or expired or revoked, 403 forbidden, 409 conflict, 503 unavailable. No redirects on private calls.
 
-- requests {clientId:"cabinitron", installationId, externalWorkspaceId, externalWorkspaceName, redirectUri:"https://cabinitron.com/api/applications/callback", scopes:["connection:verify","customers:sync"], state, codeChallenge, refreshChallenge, expectedWorkspaceId?} -> {requestId}. Both challenges S256 base64url. State and verifier 43 base64url characters. Request expires within 10 minutes. Redirect browser to https://ops.from-trees.com/integrations?authorize=<requestId>.
+- requests {clientId:"cabinitron", installationId, externalWorkspaceId, externalWorkspaceName, redirectUri:"https://cabinitron.com/api/applications/callback", scopes:["connection:verify","customers:sync","event:create","event:read","customer:lookup","customer:associate","attachment:upload","attachment:read","event:correct"], state, codeChallenge, refreshChallenge, expectedWorkspaceId?} -> {requestId}. Both challenges S256 base64url. State and verifier 43 base64url characters. Request expires within 10 minutes. Redirect browser to https://ops.from-trees.com/integrations?authorize=<requestId>.
 - Staff consent selects an admin workspace, grants scopes explicitly or cancels. Redirect to exact callback with state and code or error=access_denied. Recheck staff session, membership, business and single-use attempt on callback.
 - token {grantType:"authorization_code", code, codeVerifier, redirectUri, installationId, externalWorkspaceId} or {grantType:"refresh_token", authorizationId, refreshToken, installationId, externalWorkspaceId, workspaceId} -> {authorizationId, workspaceId, workspaceName, scopes, accessToken, expiresIn} seconds. Unique active authorization per client+externalWorkspaceId+installationId. Activate and replace only on exchange, bind reconnect to existing workspace. Check refreshChallenge against S256(refreshToken). Refresh mints a fresh short-lived token, independent of browser session, old tokens remain valid to expiry unless revoked. Rotate refresh credentials by explicit reauthorization.
 - verify and revoke {authorizationId, workspaceId, installationId, externalWorkspaceId} Authorization Bearer accessToken -> {authorizationId, workspaceId, workspaceName, scopes} or {ok:true}. Enforce all context, scope, status and expiry from grant. No tenant input from end user trusted across the boundary.
 
-Single current installation per business for this provider via policy-specific unique index. Explicit disconnect before switching. Never infer grants from capabilities. One authorization covers connection health and customer synchronization.
+Single current installation per business for this provider via policy-specific unique index. Explicit disconnect before switching. Never infer grants from capabilities. One authorization covers the full set of permissions below.
 
 ## Deployment and trust boundary
 
@@ -69,4 +69,22 @@ Add a registered client with a dedicated authenticated channel, exact callback a
 
 The connection includes [customer synchronization](customer-sync.md). Use verifyInstallation(env, tenantId, installationId) without a staff session to verify an active mapping. Extend the adapter with typed operations after the receiving service implements each capability. Enforce both capability support and stored grant on both sides. Require fresh explicit consent for scope changes. Never infer permission from an updated application definition.
 
-Use FTOPS canonical IDs and version-aware customer, contact and address mapping keyed by both workspaces and installation. Isolate reconciliation cursors the same way. Future event recording, retrieval and attachment permissions each require receiver support and a new grant. Derive producer and workspace from that grant. No event publishing is installed. Customer project portals remain in Cabinitron. FTOPS activity remains staff-facing.
+Use FTOPS canonical IDs and version-aware customer, contact and address mapping keyed by both workspaces and installation. Isolate reconciliation cursors the same way. Customer project portals remain in Cabinitron. FTOPS activity remains staff-facing.
+
+## Workspace permissions
+
+The workspace administrator approves the complete list once in the existing connection dialog. Code exchange, refresh, verification and installation history use that same set. The grant has no scheduled expiration. Access tokens renew automatically. Disable pauses access, and revocation or uninstall ends access. There is no separate setup for events or files.
+
+| Permission | Authorized access |
+| --- | --- |
+| `connection:verify` | Check connection health |
+| `customers:sync` | Search, create and synchronize customers, contacts and addresses |
+| `customer:lookup` | Resolve customer identities for events |
+| `customer:associate` | Associate events with customers |
+| `event:create` | Publish customer events |
+| `event:read` | Read this installation's events and receipts |
+| `event:correct` | Correct, supersede or retract its own events |
+| `attachment:upload` | Upload event attachments |
+| `attachment:read` | Read this installation's event attachments |
+
+Consent records the event and file permissions in advance. The currently implemented operations are connection management and directory synchronization. There is no event transport, automatic publication, file transfer or producer provisioning in this change. The grant does not include staff administration, deletion or redaction. Release both scope lists together before onboarding. Incomplete or unexpected permission sets fail closed.

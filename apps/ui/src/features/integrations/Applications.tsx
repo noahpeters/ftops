@@ -116,8 +116,8 @@ export function ApplicationConsent({ requestId }: { requestId: string }) {
             {permissions(data.scopes)}
             {supported(data.scopes) && (
               <div>
-                New customers and changes to linked records sync between these workspaces. No
-                activity history is shared.
+                This authorization stays active until revoked or disconnected. Granting access does
+                not publish events or upload files.
               </div>
             )}
           </Section>

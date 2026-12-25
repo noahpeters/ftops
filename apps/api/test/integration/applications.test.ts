@@ -49,7 +49,18 @@ function staff(user: string, path: string, body?: object, site = origin) {
   if (user) staffIdentity.set(req, { email: user + "@example.test", native: true });
   return worker.fetch(req, fixture.env, {} as ExecutionContext);
 }
-async function create(id: string, scopes = ["connection:verify", "customers:sync"]) {
+const fullScopes = [
+  "connection:verify",
+  "customers:sync",
+  "event:create",
+  "event:read",
+  "customer:lookup",
+  "customer:associate",
+  "attachment:upload",
+  "attachment:read",
+  "event:correct",
+];
+async function create(id: string, scopes = fullScopes) {
   const refreshToken = randomSecret(),
     codeVerifier = randomSecret();
   const context = { installationId: "installation-" + id, externalWorkspaceId: id };
@@ -86,11 +97,7 @@ async function create(id: string, scopes = ["connection:verify", "customers:sync
   return { context, requestId, details, approve, consentPath, consent, refreshToken };
 }
 
-async function connect(
-  id: string,
-  workspaceId: string,
-  scopes = ["connection:verify", "customers:sync"]
-) {
+async function connect(id: string, workspaceId: string, scopes = fullScopes) {
   const attempt = await create(id, scopes);
   const exchange = await attempt.consent(workspaceId);
   const result = await privateApi("token", exchange);
@@ -143,6 +150,9 @@ describe("Private workspace authorization", () => {
       { clientId: "another" },
       { scopes: ["customers:read"] },
       { scopes: [] },
+      ...fullScopes.map((missing) => ({ scopes: fullScopes.filter((scope) => scope !== missing) })),
+      { scopes: ["connection:verify", "customers:sync"] },
+      { scopes: [...fullScopes, "event:delete"] },
       { scopes: ["connection:verify"] },
       { scopes: ["customers:sync"] },
       { scopes: ["customers:sync", "connection:verify"] },
@@ -329,7 +339,7 @@ function directory(a: Auth, action: string, params: object) {
   return privateApi("customers", { ...a.context, action, ...params }, a.token);
 }
 async function directoryAdmin(id: string, workspace = "X") {
-  return connect(id, workspace, ["connection:verify", "customers:sync"]);
+  return connect(id, workspace, fullScopes);
 }
 
 async function add(a: Auth, name: string) {
@@ -363,7 +373,7 @@ describe("Authorized customer directory", () => {
   it("rejects incomplete grants and never expands permissions on refresh", async () => {
     const a = await connect("read-blind", "X"),
       b = await directoryAdmin("read-blind-y", "Y");
-    const scopes = ["connection:verify", "customers:sync"];
+    const scopes = fullScopes;
     const legacy = { ...a.context };
     // Model a grant that predates directory support, including an unexpired access token.
     await fixture.db
