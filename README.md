@@ -79,3 +79,7 @@ terraform plan -var "account_id=..."
 
 See [Website intake](docs/website-intake.md) for integration provisioning, the submission
 contract, idempotency, reconciliation, and contact marketing email permissions.
+
+## Customer event history
+
+See the [producer guide](docs/customer-events.md) and [OpenAPI contract](docs/customer-events.openapi.yaml) for scoped ingestion, private attachments, unified staff activity and recovery.

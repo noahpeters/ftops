@@ -1,0 +1,935 @@
+openapi: 3.1.0
+info:
+  title: FTOPS customer events
+  version: 1.0.0
+  description: |
+    Server-to-server API for immutable historical events. Each bearer credential
+    fixes the producer, integration instance and workspace. Workspace staff grant
+    the scopes listed on each operation. Rotation replaces the bearer secret
+    without changing identity. Revoked or disabled credentials receive 401.
+
+    Use JSON encoded as UTF-8 except for raw attachment bytes. Do not send query
+    parameters. Keep credentials, private URLs and event content out of logs.
+    Retry ambiguous timeouts and transient errors with exponential backoff using
+    the identical payload. Object key order is immaterial. Array order matters.
+    Preserve the original external ID and finalized file IDs. Duplicate delivery
+    is possible. A single durable event is stored per authenticated identity and
+    external ID. Associations are processed asynchronously after acceptance.
+
+    String limits use UTF-16 code units. Human-readable fields and identifiers
+    must be nonblank and contain no NUL. JSON byte limits apply independently.
+servers:
+  - url: https://api.from-trees.com/customer-events/v1
+security:
+  - producer: []
+tags:
+  - name: Events
+    description: Record events and retrieve this integration's history.
+  - name: Customers
+    description: Resolve existing customers in the authorized workspace.
+  - name: Files
+    description: Upload and read private files owned by this integration.
+  - name: Operations
+    description: Inspect processing and recent errors.
+paths:
+  /events:
+    post:
+      tags: [Events]
+      operationId: recordEvent
+      summary: Record one historical occurrence
+      description: |
+        Requires event:create. Additional permissions depend on the event fields.
+        Use customer:associate for customers and linked internal records,
+        customer:lookup for external customer mappings, attachment:upload for
+        local files, and event:correct for corrective relationships.
+        Maximum request size is 524288 bytes.
+      x-required-scopes: ['event:create']
+      x-max-request-bytes: 524288
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/Event' }
+            examples:
+              instrument:
+                summary: A producer-defined event with finalized attachments
+                value:
+                  externalId: calibration-17
+                  type: lab.instrument.recalibrated
+                  schemaVersion: 2
+                  category: service
+                  occurredAt: '2026-12-20T10:30:00-08:00'
+                  title: Station 4 recalibrated
+                  summary: The sensor passed its second test.
+                  customers: [{ id: customer-17 }, { id: customer-42 }]
+                  actor: { id: tech-5, name: Lab technician }
+                  entity: { type: sensor, id: A17, version: '2' }
+                  correlationId: visit-42
+                  causationId: ticket-92
+                  presentation: { label: Calibration, icon: check }
+                  blocks:
+                    - { type: text, text: Sensor A17 is ready. }
+                    - { type: markdown, text: '**Station 4**' }
+                    - { type: html, text: '<p>Temperature <strong>stable</strong></p>' }
+                    - { type: image, attachmentId: 'e27ec67d-870a-438f-b684-5e8adba27598', caption: Gauge }
+                    - { type: document, attachmentId: 'f82a12ee-c868-4d68-989b-d1a1371ee564' }
+                    - { type: file, attachmentId: '92b46dc6-77dc-4782-b73b-6be7acfe4357' }
+                    - { type: fields, items: [{ label: Sensor, value: A17 }] }
+                    - { type: money, label: Fee, amount: '12.50', currency: CAD }
+                    - { type: date, label: Installed, value: '2026-01-10' }
+                    - { type: timestamp, label: Checked, value: '2026-12-20T18:29:00Z' }
+                    - { type: status, label: Result, value: Passed }
+                    - { type: entity, label: Instrument, entityType: device, entityId: A17 }
+                    - { type: externalFile, label: View audit, url: 'https://lab.example.test/audit/17', application: lab }
+                    - { type: link, label: History, url: 'https://lab.example.test/device/17', relationship: details }
+                  metadata: { testRuns: 2, measurements: [12.15, 12.17] }
+              correction:
+                summary: Append a correction with a fresh producer ID
+                value:
+                  externalId: correction-17
+                  type: lab.record.corrected
+                  schemaVersion: 1
+                  occurredAt: '2026-12-21T10:00:00Z'
+                  title: Corrected station number
+                  customers: [{ id: customer-17 }]
+                  relatedEvents: [{ id: '8a8e2559-94bc-477b-990d-efd42ac80524', relationship: corrects }]
+                  blocks: [{ type: text, text: The sensor was at station 5. }]
+      responses:
+        '202':
+          description: Committed with file claims. Processing will continue asynchronously.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Acknowledgement' }
+              example:
+                id: '8a8e2559-94bc-477b-990d-efd42ac80524'
+                state: accepted
+                duplicate: false
+                ingestedAt: '2026-12-20T18:31:00.000Z'
+                processedAt: null
+                error: null
+                attempts: 0
+        '200':
+          description: Identical replay. The existing receipt contains duplicate set to true.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Acknowledgement' }
+        '409':
+          description: External ID already belongs to a different payload. Use a new ID for a new occurrence or correction.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failure' }
+              example: { status: 409, state: rejected, error: external_id_conflict, field: externalId }
+        '400': { $ref: '#/components/responses/BadJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/JsonRequired' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /batch:
+    post:
+      tags: [Events]
+      operationId: recordBatch
+      summary: Record up to 25 events with independent outcomes
+      description: |
+        Requires event:create plus the same conditional scopes as POST /events.
+        Maximum 4194304 bytes overall, 524288 serialized bytes per item. A
+        successful HTTP response may contain individual failures. Results use
+        zero-based input indexes. Retry failed items independently.
+      x-required-scopes: ['event:create']
+      x-max-request-bytes: 4194304
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [events]
+              properties:
+                events:
+                  type: array
+                  minItems: 1
+                  maxItems: 25
+                  items: { $ref: '#/components/schemas/Event' }
+            example:
+              events:
+                - { externalId: ticket-1, type: support.ticket.opened, schemaVersion: 1, occurredAt: '2026-12-21T00:00:00Z', title: Ticket opened, customers: [{ id: customer-17 }] }
+                - { externalId: ticket-2, type: support.ticket.closed, schemaVersion: 1, occurredAt: '2026-12-21T01:00:00Z', title: Ticket closed, customers: [{ externalId: team-7 }] }
+      responses:
+        '200':
+          description: Per-item receipts or failures in input order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [results]
+                properties:
+                  results:
+                    type: array
+                    minItems: 1
+                    maxItems: 25
+                    items: { $ref: '#/components/schemas/BatchResult' }
+              example:
+                results:
+                  - { index: 0, status: 202, id: '8a8e2559-94bc-477b-990d-efd42ac80524', state: accepted, duplicate: false, ingestedAt: '2026-12-21T01:02:00Z', processedAt: null, error: null, attempts: 0 }
+                  - { index: 1, status: 403, state: rejected, error: missing_scope, field: 'customer:lookup' }
+        '400': { $ref: '#/components/responses/BadJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/JsonRequired' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /events/{id}:
+    get:
+      tags: [Events]
+      operationId: getEvent
+      summary: Retrieve this integration's event by FTOPS ID
+      description: Requires event:read.
+      x-required-scopes: ['event:read']
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200': { $ref: '#/components/responses/EventDetail' }
+        '404': { $ref: '#/components/responses/Missing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /results/{id}:
+    get:
+      tags: [Operations]
+      operationId: getIngestionResult
+      summary: Read a receipt without loading the event body
+      description: Requires event:read. Back off while the receipt is accepted, pending or retryable.
+      x-required-scopes: ['event:read']
+      parameters:
+        - $ref: '#/components/parameters/EventId'
+      responses:
+        '200':
+          description: Latest ingestion and processing status.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Receipt' }
+              example:
+                id: '8a8e2559-94bc-477b-990d-efd42ac80524'
+                state: unresolved
+                ingestedAt: '2026-12-21T01:00:00Z'
+                processedAt: null
+                attempts: 1
+                error: customer_unresolved
+        '404': { $ref: '#/components/responses/Missing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /lookup:
+    post:
+      tags: [Events]
+      operationId: findEvent
+      summary: Retrieve a submitted event by its producer-generated ID
+      description: Requires event:read. Use this after a lost response. Maximum 4096 request bytes.
+      x-required-scopes: ['event:read']
+      x-max-request-bytes: 4096
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [externalId]
+              properties:
+                externalId: { $ref: '#/components/schemas/ShortText' }
+            example: { externalId: calibration-17 }
+      responses:
+        '200': { $ref: '#/components/responses/EventDetail' }
+        '404': { $ref: '#/components/responses/Missing' }
+        '400': { $ref: '#/components/responses/BadJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/JsonRequired' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /customers/lookup:
+    post:
+      tags: [Customers]
+      operationId: findCustomer
+      summary: Resolve an existing customer ID or linked external identity
+      description: Requires customer:lookup. Maximum 4096 request bytes. No fuzzy matches or customer creation.
+      x-required-scopes: ['customer:lookup']
+      x-max-request-bytes: 4096
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/CustomerRef' }
+            examples:
+              canonical: { value: { id: customer-17 } }
+              linked: { value: { externalId: team-7 } }
+      responses:
+        '200':
+          description: Existing customer in the authorized workspace.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, name]
+                properties:
+                  id: { type: string }
+                  name: { type: string }
+              example: { id: customer-17, name: Synthetic Lab }
+        '404': { $ref: '#/components/responses/Missing' }
+        '400': { $ref: '#/components/responses/BadJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/JsonRequired' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /health:
+    get:
+      tags: [Operations]
+      operationId: getProducerHealth
+      summary: Inspect this integration's state totals and recent failures
+      description: Requires event:read. Returns up to 20 recent errors without payloads.
+      x-required-scopes: ['event:read']
+      responses:
+        '200':
+          description: Aggregate counts grouped by current state and recent error classifications.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Health' }
+              example:
+                states: [{ state: processed, total: 15, lastIngestion: '2026-12-21T01:00:00Z', duplicates: 2 }]
+                errors: [{ id: '361549bb-a296-47b9-af12-91c3782c5ef8', kind: ingestion, code: invalid_namespaced_type, created_at: '2026-12-21T01:02:00Z' }]
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /attachments:
+    post:
+      tags: [Files]
+      operationId: stageAttachment
+      summary: Reserve an attachment ID for 24 hours
+      description: Requires attachment:upload. Maximum 4096 JSON bytes. Example metadata corresponds to three bytes abc.
+      x-required-scopes: ['attachment:upload']
+      x-max-request-bytes: 4096
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: { $ref: '#/components/schemas/FileMetadata' }
+            example:
+              filename: reading.txt
+              contentType: text/plain
+              sizeBytes: 3
+              sha256: ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad
+      responses:
+        '201':
+          description: Reservation created. Save the ID and expiry before uploading.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, state, expiresAt]
+                properties:
+                  id: { $ref: '#/components/schemas/FileId' }
+                  state: { type: string, const: staged }
+                  expiresAt: { type: integer, format: int64, description: Unix epoch milliseconds. }
+              example: { id: '92b46dc6-77dc-4782-b73b-6be7acfe4357', state: staged, expiresAt: 1798243200000 }
+        '400': { $ref: '#/components/responses/BadJson' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '413': { $ref: '#/components/responses/TooLarge' }
+        '415': { $ref: '#/components/responses/JsonRequired' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /attachments/{id}:
+    put:
+      tags: [Files]
+      operationId: uploadAttachment
+      summary: Write the reserved file's raw bytes
+      description: |
+        Requires attachment:upload. Stream the exact original bytes with a known
+        length, up to 100 MiB. The staged MIME type governs retrieval. R2 enforces
+        SHA-256 and write-once semantics. After a timeout retry finalization first.
+      x-required-scopes: ['attachment:upload']
+      x-max-request-bytes: 104857600
+      parameters:
+        - $ref: '#/components/parameters/AttachmentId'
+        - name: Content-Length
+          in: header
+          required: true
+          description: Must equal the reserved sizeBytes value.
+          schema: { type: integer, minimum: 1, maximum: 104857600 }
+      requestBody:
+        required: true
+        content:
+          application/octet-stream:
+            schema: { type: string, format: binary }
+      responses:
+        '200':
+          description: Bytes uploaded. Finalize before referencing in an event.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, state]
+                properties:
+                  id: { $ref: '#/components/schemas/FileId' }
+                  state: { type: string, const: uploaded }
+              example: { id: '92b46dc6-77dc-4782-b73b-6be7acfe4357', state: uploaded }
+        '404': { $ref: '#/components/responses/Missing' }
+        '409':
+          description: Already finalized. Reuse this ID or reserve a new one for different content.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failure' }
+        '410': { $ref: '#/components/responses/Expired' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /attachments/{id}/finalize:
+    post:
+      tags: [Files]
+      operationId: finalizeAttachment
+      summary: Verify and finalize an upload
+      description: |
+        Requires attachment:upload. Send an empty body. Verifies size and checksum,
+        and the file signature for preview formats. Safe to repeat. Each ready file
+        can be claimed by a single event before reservation expiry.
+      x-required-scopes: ['attachment:upload']
+      parameters:
+        - $ref: '#/components/parameters/AttachmentId'
+      responses:
+        '200':
+          description: Ready for use, or already attached to a stored event.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [id, state]
+                properties:
+                  id: { $ref: '#/components/schemas/FileId' }
+                  state: { type: string, enum: [ready, attached] }
+              example: { id: '92b46dc6-77dc-4782-b73b-6be7acfe4357', state: ready }
+        '404': { $ref: '#/components/responses/Missing' }
+        '409':
+          description: Upload required. PUT the reserved bytes before finalizing.
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Failure' }
+              example: { status: 409, state: rejected, error: upload_required }
+        '410': { $ref: '#/components/responses/Expired' }
+        '422': { $ref: '#/components/responses/Invalid' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /attachments/{id}/blob:
+    get:
+      tags: [Files]
+      operationId: downloadAttachment
+      summary: Download a file as an attachment
+      description: Requires attachment:read and a processed event owned by this integration with a current customer association.
+      x-required-scopes: ['attachment:read']
+      parameters:
+        - $ref: '#/components/parameters/AttachmentId'
+      responses:
+        '200':
+          description: Original bytes with the staged MIME type. Private, non-cacheable, attachment disposition.
+          headers:
+            Content-Disposition: { schema: { type: string, pattern: '^attachment;' } }
+          content:
+            '*/*':
+              schema: { type: string, format: binary }
+        '404': { $ref: '#/components/responses/Missing' }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+  /attachments/{id}/preview:
+    get:
+      tags: [Files]
+      operationId: previewAttachment
+      summary: View a supported file inline
+      description: Requires attachment:read and the same customer and integration checks as downloading.
+      x-required-scopes: ['attachment:read']
+      parameters:
+        - $ref: '#/components/parameters/AttachmentId'
+      responses:
+        '200':
+          description: Original bytes with inline disposition and MIME sniffing disabled.
+          headers:
+            Content-Disposition: { schema: { type: string, pattern: '^inline;' } }
+          content:
+            application/pdf: { schema: { type: string, format: binary } }
+            image/avif: { schema: { type: string, format: binary } }
+            image/jpeg: { schema: { type: string, format: binary } }
+            image/png: { schema: { type: string, format: binary } }
+            image/gif: { schema: { type: string, format: binary } }
+            image/webp: { schema: { type: string, format: binary } }
+        '404': { $ref: '#/components/responses/Missing' }
+        '422':
+          description: Use the download endpoint for this format.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [error]
+                properties:
+                  error: { type: string, const: preview_unsupported }
+        '401': { $ref: '#/components/responses/Unauthorized' }
+        '403': { $ref: '#/components/responses/Forbidden' }
+        '503': { $ref: '#/components/responses/Unavailable' }
+components:
+  securitySchemes:
+    producer:
+      type: http
+      scheme: bearer
+      bearerFormat: FTOPS integration credential
+      description: |
+        Send the producer credential in the Authorization header. The integration
+        must be enabled. Each operation declares x-required-scopes. Event fields
+        can require additional scopes as described in the Event schema.
+  parameters:
+    EventId:
+      name: id
+      in: path
+      required: true
+      description: Stable event UUID from the successful acknowledgement.
+      schema: { type: string, format: uuid }
+    AttachmentId:
+      name: id
+      in: path
+      required: true
+      description: Attachment ID returned by staging.
+      schema: { $ref: '#/components/schemas/FileId' }
+  responses:
+    EventDetail:
+      description: Event content and currently resolved customers. Only the receipt remains after redaction or deletion.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Detail' }
+          example:
+            id: '8a8e2559-94bc-477b-990d-efd42ac80524'
+            state: processed
+            ingestedAt: '2026-12-20T18:31:00.000Z'
+            processedAt: '2026-12-20T18:31:02.000Z'
+            error: null
+            attempts: 1
+            producer: sensor-lab
+            integrationId: 'ab87f9e0-bdcc-4c28-97be-3cb69688c3bb'
+            customerIds: [customer-17]
+            event:
+              externalId: visit-17
+              type: lab.instrument.inspected
+              schemaVersion: 1
+              occurredAt: '2026-12-20T18:30:00.000Z'
+              title: Inspection complete
+              customers: [{ id: customer-17 }]
+              blocks: []
+    BadJson:
+      description: Malformed UTF-8 or invalid JSON.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Failure' }
+    Unauthorized:
+      description: Supply a valid credential for an enabled integration.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Failure' }
+    Forbidden:
+      description: Missing permission. The field names the required scope.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Failure' }
+          example: { status: 403, state: rejected, error: missing_scope, field: 'attachment:read' }
+    Missing:
+      description: No matching resource available to this integration. Download failures may return only an error string in the JSON object.
+      content:
+        application/json:
+          schema:
+            anyOf:
+              - $ref: '#/components/schemas/Failure'
+              - type: object
+                required: [error]
+                additionalProperties: false
+                properties:
+                  error: { type: string }
+    Expired:
+      description: Reservation expired. Start a new upload.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Failure' }
+    TooLarge:
+      description: Reduce the payload to fit the operation's byte limit.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Failure' }
+    JsonRequired:
+      description: A JSON request body with application/json content type is required.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Failure' }
+    Invalid:
+      description: Correct invalid fields, associations, unclaimed file references, byte length or file integrity before retrying.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Failure' }
+          example: { status: 422, state: rejected, error: invalid_url, field: blocks.2.url }
+    Unavailable:
+      description: Temporary failure. Back off and retry the same operation or look up the event after ambiguous delivery.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/Failure' }
+          example: { status: 503, state: retryable, error: service_unavailable }
+  schemas:
+    ShortText:
+      type: string
+      minLength: 1
+      maxLength: 256
+      pattern: '^(?![\s\S]*\u0000)(?=[\s\S]*\S)'
+    Timestamp:
+      type: string
+      format: date-time
+      pattern: '^\d{4}-\d{2}-\d{2}T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z|[+-]\d\d:\d\d)$'
+    FileId:
+      type: string
+      format: uuid
+      pattern: '^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+    FileMetadata:
+      type: object
+      additionalProperties: false
+      required: [filename, contentType, sizeBytes, sha256]
+      properties:
+        filename:
+          type: string
+          minLength: 1
+          maxLength: 255
+          description: Original filename without path separators, control characters or direction overrides.
+          pattern: '^(?=.*\S)[^/\\\u0000-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]+$'
+        contentType:
+          type: string
+          description: Bare MIME type without parameters.
+          pattern: '^[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]{0,126}/[a-zA-Z0-9][a-zA-Z0-9!#$&^_.+-]{0,126}$'
+        sizeBytes: { type: integer, minimum: 1, maximum: 104857600 }
+        sha256: { type: string, pattern: '^[0-9a-fA-F]{64}$' }
+    CustomerRef:
+      description: |
+        Prefer an explicit FTOPS customer ID. An external ID requires customer:lookup
+        and a linked mapping for an active integration in this workspace.
+        The optional integrationId selects the mapping source. The default
+        is the caller's integration. It never changes event ownership.
+      oneOf:
+        - type: object
+          required: [id]
+          additionalProperties: false
+          properties:
+            id: { $ref: '#/components/schemas/ShortText' }
+        - type: object
+          required: [externalId]
+          additionalProperties: false
+          properties:
+            externalId: { $ref: '#/components/schemas/ShortText' }
+            integrationId: { $ref: '#/components/schemas/ShortText' }
+    AssociationIds:
+      type: array
+      maxItems: 32
+      items: { $ref: '#/components/schemas/ShortText' }
+      description: Existing workspace IDs. Including this field requires customer:associate.
+    Event:
+      type: object
+      description: |
+        One occurrence. Use a fresh externalId for each new occurrence, including
+        corrections. Maximum 524288 serialized UTF-8 bytes, nesting depth 16
+        from the event root. All numbers must be finite. The keys __proto__,
+        prototype and constructor are forbidden at any depth. Only metadata
+        accepts arbitrary producer fields.
+      x-max-bytes: 524288
+      additionalProperties: false
+      required: [externalId, type, schemaVersion, occurredAt, title]
+      properties:
+        externalId: { $ref: '#/components/schemas/ShortText' }
+        type:
+          type: string
+          maxLength: 160
+          pattern: '^[a-zA-Z0-9_-]+(?:\.[a-zA-Z0-9_-]+)+$'
+          description: Open producer-defined namespace with at least two dot-separated segments.
+        schemaVersion: { type: integer, minimum: 1, maximum: 9007199254740991 }
+        category: { $ref: '#/components/schemas/ShortText' }
+        occurredAt:
+          allOf:
+            - $ref: '#/components/schemas/Timestamp'
+          maxLength: 64
+          description: Historical occurrence time, normalized to UTC in the stored representation.
+        title: { type: string, minLength: 1, maxLength: 512 }
+        summary: { type: string, minLength: 1, maxLength: 2048 }
+        correlationId: { $ref: '#/components/schemas/ShortText' }
+        causationId: { $ref: '#/components/schemas/ShortText' }
+        actor:
+          type: object
+          additionalProperties: false
+          required: [name]
+          properties:
+            id: { $ref: '#/components/schemas/ShortText' }
+            name: { $ref: '#/components/schemas/ShortText' }
+        entity:
+          type: object
+          additionalProperties: false
+          required: [type, id]
+          properties:
+            type: { $ref: '#/components/schemas/ShortText' }
+            id: { $ref: '#/components/schemas/ShortText' }
+            version: { $ref: '#/components/schemas/ShortText' }
+        presentation:
+          type: object
+          additionalProperties: false
+          description: Optional label, design-system icon name and fallback category for generic rendering.
+          properties:
+            label: { $ref: '#/components/schemas/ShortText' }
+            icon: { $ref: '#/components/schemas/ShortText' }
+            category: { $ref: '#/components/schemas/ShortText' }
+        customers:
+          type: array
+          maxItems: 32
+          items: { $ref: '#/components/schemas/CustomerRef' }
+          description: |
+            Nonempty lists require customer:associate. Omitted, empty or unresolved
+            customer references preserve the occurrence for staff resolution.
+            An explicit customer from another workspace is rejected.
+        contactIds: { $ref: '#/components/schemas/AssociationIds' }
+        projectIds: { $ref: '#/components/schemas/AssociationIds' }
+        opportunityIds: { $ref: '#/components/schemas/AssociationIds' }
+        relatedEvents:
+          type: array
+          maxItems: 32
+          description: Target existing event IDs from this integration. All relationships except related require event:correct.
+          items:
+            type: object
+            required: [id, relationship]
+            additionalProperties: false
+            properties:
+              id: { $ref: '#/components/schemas/ShortText' }
+              relationship: { type: string, enum: [related, corrects, supersedes, retracts] }
+        blocks:
+          type: array
+          maxItems: 128
+          description: Ordered presentation. At most 48 distinct stored attachment IDs including thumbnails.
+          items: { $ref: '#/components/schemas/Block' }
+        metadata:
+          type: object
+          additionalProperties: true
+          description: Optional producer-specific JSON object. Maximum 65536 serialized UTF-8 bytes. Exclude credentials.
+          x-max-bytes: 65536
+    Block:
+      oneOf:
+        - $ref: '#/components/schemas/TextBlock'
+        - $ref: '#/components/schemas/AttachmentBlock'
+        - $ref: '#/components/schemas/FieldsBlock'
+        - $ref: '#/components/schemas/MoneyBlock'
+        - $ref: '#/components/schemas/DateBlock'
+        - $ref: '#/components/schemas/TimestampBlock'
+        - $ref: '#/components/schemas/StatusBlock'
+        - $ref: '#/components/schemas/LinkBlock'
+        - $ref: '#/components/schemas/EntityBlock'
+    TextBlock:
+      type: object
+      additionalProperties: false
+      required: [type, text]
+      description: |
+        Maximum 65536 UTF-8 bytes. HTML is reduced to escaped text and attribute-free
+        formatting tags. Sanitized HTML must also fit 65536 UTF-16 units.
+        Markdown skips raw HTML and remote images in the staff view.
+      properties:
+        type: { type: string, enum: [text, markdown, html] }
+        text: { type: string, minLength: 1, maxLength: 65536 }
+    AttachmentBlock:
+      type: object
+      additionalProperties: false
+      required: [type, attachmentId]
+      description: Requires attachment:upload. Finalize each local file and optional producer-supplied thumbnail first.
+      properties:
+        type: { type: string, enum: [image, document, file] }
+        attachmentId: { $ref: '#/components/schemas/FileId' }
+        thumbnailId: { $ref: '#/components/schemas/FileId' }
+        caption: { type: string, minLength: 1, maxLength: 512 }
+        description: { type: string, minLength: 1, maxLength: 2048 }
+    FieldsBlock:
+      type: object
+      additionalProperties: false
+      required: [type, items]
+      properties:
+        type: { type: string, const: fields }
+        items:
+          type: array
+          minItems: 1
+          maxItems: 64
+          items:
+            type: object
+            additionalProperties: false
+            required: [label, value]
+            properties:
+              label: { $ref: '#/components/schemas/ShortText' }
+              value: { type: string, minLength: 1, maxLength: 4096 }
+    MoneyBlock:
+      type: object
+      additionalProperties: false
+      required: [type, label, amount, currency]
+      properties:
+        type: { type: string, const: money }
+        label: { $ref: '#/components/schemas/ShortText' }
+        amount: { type: string, maxLength: 40, pattern: '^-?\d+(?:\.\d+)?$' }
+        currency: { type: string, pattern: '^[A-Z]{3}$' }
+    DateBlock:
+      type: object
+      additionalProperties: false
+      required: [type, label, value]
+      properties:
+        type: { type: string, const: date }
+        label: { $ref: '#/components/schemas/ShortText' }
+        value: { type: string, format: date }
+    TimestampBlock:
+      type: object
+      additionalProperties: false
+      required: [type, label, value]
+      properties:
+        type: { type: string, const: timestamp }
+        label: { $ref: '#/components/schemas/ShortText' }
+        value: { $ref: '#/components/schemas/Timestamp', maxLength: 512 }
+    StatusBlock:
+      type: object
+      additionalProperties: false
+      required: [type, label, value]
+      properties:
+        type: { type: string, const: status }
+        label: { $ref: '#/components/schemas/ShortText' }
+        value: { type: string, minLength: 1, maxLength: 512 }
+    LinkBlock:
+      type: object
+      additionalProperties: false
+      required: [type, label, url]
+      description: |
+        Use link for navigation or externalFile for a file retained behind the
+        originating application's authentication. FTOPS never fetches these URLs.
+        Use HTTPS routes without credentials, access tokens or signatures.
+      properties:
+        type: { type: string, enum: [link, externalFile] }
+        label: { $ref: '#/components/schemas/ShortText' }
+        url:
+          type: string
+          format: uri
+          maxLength: 4096
+          pattern: '^[Hh][Tt][Tt][Pp][Ss]://(?![^/?#]*@)[^\s\\]+$'
+        relationship: { $ref: '#/components/schemas/ShortText' }
+        description: { type: string, minLength: 1, maxLength: 2048 }
+        application: { $ref: '#/components/schemas/ShortText' }
+        entityId: { $ref: '#/components/schemas/ShortText' }
+        entityType: { $ref: '#/components/schemas/ShortText' }
+    EntityBlock:
+      type: object
+      additionalProperties: false
+      required: [type, label, entityId, entityType]
+      properties:
+        type: { type: string, const: entity }
+        label: { $ref: '#/components/schemas/ShortText' }
+        entityId: { $ref: '#/components/schemas/ShortText' }
+        entityType: { $ref: '#/components/schemas/ShortText' }
+    State:
+      type: string
+      enum: [accepted, pending, processed, unresolved, retryable, failed, redacted, deleted]
+      description: |
+        accepted means durably stored. pending means a processor holds a lease.
+        processed means customer associations are available. unresolved needs
+        staff resolution or a new identity mapping and retry. retryable indicates
+        automatic recovery with backoff. failed requires staff intervention.
+        redacted and deleted preserve an idempotency receipt without event content.
+    Receipt:
+      type: object
+      required: [id, state, ingestedAt, processedAt, error, attempts]
+      properties:
+        id: { type: string, format: uuid }
+        state: { $ref: '#/components/schemas/State' }
+        ingestedAt: { $ref: '#/components/schemas/Timestamp' }
+        processedAt:
+          oneOf:
+            - $ref: '#/components/schemas/Timestamp'
+            - type: 'null'
+        error: { type: [string, 'null'] }
+        attempts: { type: integer, minimum: 0 }
+    Acknowledgement:
+      allOf:
+        - $ref: '#/components/schemas/Receipt'
+        - type: object
+          required: [duplicate]
+          properties:
+            duplicate: { type: boolean }
+    Detail:
+      description: Removed events return a receipt only.
+      oneOf:
+        - allOf:
+            - $ref: '#/components/schemas/Receipt'
+            - type: object
+              properties:
+                state: { type: string, enum: [deleted, redacted] }
+        - allOf:
+            - $ref: '#/components/schemas/Receipt'
+            - type: object
+              required: [producer, integrationId, event, customerIds]
+              properties:
+                state: { type: string, enum: [accepted, pending, processed, unresolved, retryable, failed] }
+                producer: { type: string }
+                integrationId: { type: string }
+                event: { $ref: '#/components/schemas/Event' }
+                customerIds:
+                  type: array
+                  items: { type: string }
+                  description: Current associations after resolution and customer merges.
+    Failure:
+      type: object
+      required: [status, state, error]
+      description: A rejected submission needs correction. A retryable submission may be retried with the same ID and payload.
+      properties:
+        status: { type: integer, minimum: 400, maximum: 599 }
+        state: { type: string, enum: [rejected, retryable] }
+        error: { type: string }
+        field: { type: string, description: Offending field or missing permission when available. }
+    BatchResult:
+      oneOf:
+        - allOf:
+            - $ref: '#/components/schemas/Acknowledgement'
+            - type: object
+              required: [index, status]
+              properties:
+                status: { type: integer, enum: [200, 202] }
+                index: { type: integer, minimum: 0, maximum: 24 }
+        - allOf:
+            - $ref: '#/components/schemas/Failure'
+            - type: object
+              required: [index]
+              properties:
+                index: { type: integer, minimum: 0, maximum: 24 }
+    Health:
+      type: object
+      required: [states, errors]
+      properties:
+        states:
+          type: array
+          items:
+            type: object
+            required: [state, total, lastIngestion, duplicates]
+            properties:
+              state: { $ref: '#/components/schemas/State' }
+              total: { type: integer, minimum: 1 }
+              lastIngestion: { $ref: '#/components/schemas/Timestamp' }
+              duplicates: { type: integer, minimum: 0 }
+        errors:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [id, kind, code, created_at]
+            properties:
+              id: { type: string, format: uuid }
+              kind: { type: string, enum: [ingestion, attachment] }
+              code: { type: string }
+              created_at: { $ref: '#/components/schemas/Timestamp' }
