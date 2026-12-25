@@ -65,6 +65,10 @@ const ALLOWLIST: AllowlistEntry[] = [
     methods: new Set(["GET", "PATCH"]),
     pattern: /^\/customers\/[^/]+\/opportunities\/[^/]+$/,
   },
+  {
+    methods: new Set(["GET"]),
+    pattern: /^\/customers\/[^/]+\/history(?:\/files\/[\w-]+\/(?:preview|blob))?$/,
+  },
   { methods: new Set(["POST"]), pattern: /^\/customers\/[^/]+\/activities$/ },
   {
     methods: new Set(["POST"]),
