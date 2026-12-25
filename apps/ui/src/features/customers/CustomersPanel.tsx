@@ -1,4 +1,6 @@
 "use client";
+import { CustomerFileLink } from "./CustomerFileLink";
+import { CustomerHistory } from "./CustomerHistory";
 import { EmailBody } from "./EmailBody";
 import { WorkspacePage } from "~/components/WorkspacePage";
 import {
@@ -111,49 +113,6 @@ const styles = stylex.create({
   phoneLink: { color: color.accent, textDecoration: "underline" },
   markdown: { lineHeight: 1.5, overflowWrap: "anywhere" },
   noteFeedback: { display: "grid", gap: space.sm, overflowWrap: "anywhere" },
-  attachmentLink: {
-    display: "grid",
-    gap: "6px",
-    justifyItems: "start",
-    color: color.ink,
-    textDecoration: "none",
-    minWidth: 0,
-  },
-  attachmentPreview: {
-    display: "block",
-    overflow: "hidden",
-    border: `1px solid ${color.border}`,
-    borderRadius: metrics.radius,
-    backgroundColor: color.subtle,
-  },
-  imagePreview: {
-    width: "100%",
-    height: "auto",
-    maxHeight: "120px",
-    objectFit: "contain",
-    objectPosition: "left center",
-  },
-  imagePreviewCompact: { maxHeight: "82px" },
-  pdfPreviewContainer: {
-    position: "relative",
-    width: "min(100%, 204px)",
-    aspectRatio: "8.5 / 11",
-  },
-  pdfPreviewContainerCompact: { width: "min(100%, 64px)" },
-  pdfPreview: {
-    position: "absolute",
-    inset: 0,
-    width: "100%",
-    height: "100%",
-    border: 0,
-    pointerEvents: "none",
-  },
-  attachmentName: {
-    overflow: "hidden",
-    textOverflow: "ellipsis",
-    whiteSpace: "nowrap",
-    textDecoration: "underline",
-  },
 });
 
 type CustomerTab =
@@ -720,7 +679,7 @@ export function CustomersPanel({
     noteUploads.filter((upload) => upload.customerId === customerId).map((upload) => upload.noteId)
   );
 
-  function renderActivity(activity: CustomerDetail["activities"][number]) {
+  function renderActivity(activity: CustomerDetail["activities"][number], bodyOnly = false) {
     const attachments = currentFiles.filter((file) => file.activity_id === activity.id);
     return (
       <article
@@ -728,18 +687,22 @@ export function CustomersPanel({
         className={stylex(styles.record)}
         ref={activity.id === noteReceipt?.noteId ? latestNoteRef : undefined}
       >
-        <strong>
-          {activity.direction ? activity.direction + " · " : ""}
-          {activity.subject}
-        </strong>
+        {!bodyOnly && (
+          <strong>
+            {activity.direction ? activity.direction + " · " : ""}
+            {activity.subject}
+          </strong>
+        )}
         {activity.file_state && activity.file_state !== "complete" && (
           <span>Attachment storage {activity.file_state}</span>
         )}
         {noteFeedback(activity.id)}
-        <span className={stylex(styles.muted)}>
-          {activity.created_by ? `by ${activity.created_by} · ` : ""}
-          {formatDateTime(activity.occurred_at)}
-        </span>
+        {!bodyOnly && (
+          <span className={stylex(styles.muted)}>
+            {activity.created_by ? `by ${activity.created_by} · ` : ""}
+            {formatDateTime(activity.occurred_at)}
+          </span>
+        )}
         {activity.body && (
           <div className={stylex(styles.markdown)}>
             {activity.direction || activity.source === "inquiry_reply" ? (
@@ -1202,7 +1165,7 @@ export function CustomersPanel({
                       }
                     >
                       {recentNotes.length ? (
-                        recentNotes.map(renderActivity)
+                        recentNotes.map((note) => renderActivity(note))
                       ) : (
                         <EmptyCustomerSection>No notes yet.</EmptyCustomerSection>
                       )}
@@ -1389,11 +1352,13 @@ export function CustomersPanel({
                       </Button>
                     }
                   >
-                    {detail.activities.length ? (
-                      detail.activities.map(renderActivity)
-                    ) : (
-                      <EmptyCustomerSection>No activity yet.</EmptyCustomerSection>
-                    )}
+                    <CustomerHistory
+                      key={detail.customer.id}
+                      detail={detail}
+                      renderActivity={renderActivity}
+                      latestNoteId={noteReceipt?.noteId}
+                      empty={<EmptyCustomerSection>No matching activity.</EmptyCustomerSection>}
+                    />
                   </Panel>
                 )}
                 {activeTab === "files" && (
@@ -1547,71 +1512,6 @@ function CustomerFileRow({
       </div>
     </article>
   );
-}
-function CustomerFileLink({
-  file,
-  compact = false,
-}: {
-  file: CustomerDetail["files"][number];
-  compact?: boolean;
-}) {
-  const inlinePreviewUrl = buildUrl(`/customer-files/${file.id}/preview`);
-  const previewKind = customerFilePreviewKind(file);
-  const openUrl = previewKind ? inlinePreviewUrl : buildUrl(`/customer-files/${file.id}/blob`);
-  const previewUrl =
-    previewKind === "pdf" ? `${inlinePreviewUrl}#page=1&view=Fit&toolbar=0` : inlinePreviewUrl;
-  return (
-    <a
-      className={stylex(styles.attachmentLink)}
-      href={openUrl}
-      target="_blank"
-      rel="noopener noreferrer"
-      title={`Open ${file.original_filename} in a new tab`}
-    >
-      {previewKind === "image" && (
-        <img
-          className={stylex(
-            styles.attachmentPreview,
-            styles.imagePreview,
-            compact && styles.imagePreviewCompact
-          )}
-          src={previewUrl}
-          alt={`Preview of ${file.original_filename}`}
-          loading="lazy"
-        />
-      )}
-      {previewKind === "pdf" && (
-        <span
-          className={stylex(
-            styles.attachmentPreview,
-            styles.pdfPreviewContainer,
-            compact && styles.pdfPreviewContainerCompact
-          )}
-        >
-          <iframe
-            className={stylex(styles.pdfPreview)}
-            src={previewUrl}
-            title={`Preview of ${file.original_filename}`}
-            loading="lazy"
-            tabIndex={-1}
-          />
-        </span>
-      )}
-      <b className={stylex(styles.attachmentName)}>{file.original_filename}</b>
-    </a>
-  );
-}
-function customerFilePreviewKind(file: CustomerDetail["files"][number]): "image" | "pdf" | null {
-  const contentType = file.content_type.toLowerCase();
-  const filename = file.original_filename.toLowerCase();
-  if (
-    ["image/avif", "image/gif", "image/jpeg", "image/png", "image/webp"].includes(contentType) ||
-    /\.(avif|gif|jpe?g|png|webp)$/.test(filename)
-  ) {
-    return "image";
-  }
-  if (contentType === "application/pdf" || filename.endsWith(".pdf")) return "pdf";
-  return null;
 }
 function formatFileSize(bytes: number) {
   if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`;

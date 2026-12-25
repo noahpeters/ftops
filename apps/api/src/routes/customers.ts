@@ -1,3 +1,4 @@
+import { moveEventHistory } from "../customerEvents/merge";
 import { handleCustomerSms } from "./quoSms";
 import {
   classifyCustomer,
@@ -19,7 +20,7 @@ import {
 } from "../services/quickbooks";
 import { sanitizeExternalError } from "../lib/security";
 import { signedUrl } from "./customerFiles";
-import { inquiryDetailsText } from "../services/inquiryMail";
+import { handleHistory, legacyActivities } from "./customerHistory";
 import { enqueueCustomerQuoSync, enqueueQuoContactSync } from "../services/quo";
 import {
   addComputedFollowUp,
@@ -243,6 +244,9 @@ export async function handleCustomers(
   if (!customer) return notFound("Customer not found");
   const workspaceId = String(customer.workspace_id);
   if (!canAccessWorkspace(actor, workspaceId)) return forbidden("forbidden");
+
+  if (segments[1] === "history")
+    return await handleHistory(request, env, workspaceId, customerId, segments.slice(2));
 
   if (segments.length === 2 && segments[1] === "sms")
     return await handleCustomerSms(request, env, actor, workspaceId, customerId);
@@ -802,7 +806,8 @@ export async function handleCustomers(
       env,
       workspaceId,
       customerId,
-      customer
+      customer,
+      actor.email
     );
   return notFound("Route not found");
 }
@@ -861,7 +866,8 @@ async function handleQuickbooks(
   env: Env,
   workspaceId: string,
   customerId: string,
-  customer: Record<string, unknown>
+  customer: Record<string, unknown>,
+  actorEmail: string
 ) {
   const body = request.method === "POST" ? await readBody(request) : {};
   const integrationId =
@@ -903,14 +909,22 @@ async function handleQuickbooks(
           )
             .bind(importedId, workspaceId)
             .run();
-          await env.DB.prepare(`DELETE FROM customers WHERE id=? AND customer_type='quickbooks'`)
-            .bind(importedId)
-            .run();
-          await env.DB.prepare(
-            `UPDATE external_entities SET local_entity_id=?,updated_at=? WHERE id=?`
-          )
-            .bind(customerId, nowISO(), mapping.id)
-            .run();
+          await env.DB.batch([
+            ...moveEventHistory(
+              env.DB,
+              workspaceId,
+              importedId,
+              customerId,
+              actorEmail,
+              "quickbooks"
+            ),
+            env.DB.prepare(
+              `DELETE FROM customers WHERE id=? AND customer_type='quickbooks' AND workspace_id=?`
+            ).bind(importedId, workspaceId),
+            env.DB.prepare(
+              `UPDATE external_entities SET local_entity_id=?,updated_at=? WHERE id=?`
+            ).bind(customerId, nowISO(), mapping.id),
+          ]);
         }
       }
       await addActivity(
@@ -956,12 +970,23 @@ async function handleQuickbooks(
         )
           .bind(mapping.local_entity_id, workspaceId)
           .run();
-        await env.DB.prepare(`DELETE FROM customers WHERE id=? AND customer_type='quickbooks'`)
-          .bind(mapping.local_entity_id)
-          .run();
-        await env.DB.prepare(`UPDATE external_entities SET local_entity_id=? WHERE id=?`)
-          .bind(customerId, mapping.id)
-          .run();
+        await env.DB.batch([
+          ...moveEventHistory(
+            env.DB,
+            workspaceId,
+            mapping.local_entity_id,
+            customerId,
+            actorEmail,
+            "quickbooks"
+          ),
+          env.DB.prepare(
+            `DELETE FROM customers WHERE id=? AND customer_type='quickbooks' AND workspace_id=?`
+          ).bind(mapping.local_entity_id, workspaceId),
+          env.DB.prepare(`UPDATE external_entities SET local_entity_id=? WHERE id=?`).bind(
+            customerId,
+            mapping.id
+          ),
+        ]);
       }
       return json(await loadDetail(env, workspaceId, customerId), 201);
     }
@@ -1030,27 +1055,7 @@ async function loadDetail(env: Env, workspaceId: string, id: string) {
       workspaceId,
       id
     ),
-    activities: (
-      await env.DB.prepare(
-        `SELECT a.*, e.direction,e.message_id,e.in_reply_to,e.file_state,e.submission_id,e.conversation_id, s.fields_json AS inquiry_fields_json
-         FROM customer_activities a
-         LEFT JOIN email_correspondence e ON e.activity_id=a.id AND e.customer_id=a.customer_id AND e.workspace_id=a.workspace_id
-         LEFT JOIN website_submissions s ON a.activity_type='website_submission' AND a.source='website'
-           AND s.id=a.external_entity_id AND s.workspace_id=a.workspace_id AND s.customer_id=a.customer_id
-         WHERE a.workspace_id=? AND a.customer_id=?
-         ORDER BY a.occurred_at DESC, a.rowid DESC LIMIT 100`
-      )
-        .bind(workspaceId, id)
-        .all<Record<string, unknown> & { inquiry_fields_json: string | null }>()
-    ).results.map(({ inquiry_fields_json, ...activity }) =>
-      inquiry_fields_json
-        ? {
-            ...activity,
-            activity_type: "note",
-            body: inquiryDetailsText(JSON.parse(inquiry_fields_json)),
-          }
-        : activity
-    ),
+    activities: await legacyActivities(env, workspaceId, id),
     tasks: await listRows(
       env,
       `SELECT * FROM tasks WHERE workspace_id=? AND customer_id=? ORDER BY CASE WHEN status IN ('scheduled','blocked','in progress') THEN 0 ELSE 1 END,due_at IS NULL,due_at,updated_at DESC`,
