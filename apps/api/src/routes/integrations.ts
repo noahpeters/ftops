@@ -1,3 +1,4 @@
+import { handleApplications } from "../applications/staff";
 import { handleSmsMappings } from "./quoSms";
 import { badRequest, forbidden, json, methodNotAllowed, notFound, serverError } from "../lib/http";
 import type { Env } from "../lib/types";
@@ -38,6 +39,8 @@ export async function handleIntegrations(
     return forbidden("csrf_origin_invalid");
   }
 
+  if (segments[0] === "applications")
+    return await handleApplications(segments.slice(1), request, env, actor);
   if (segments.length === 0) {
     if (request.method === "GET") {
       const workspaceId = url.searchParams.get("workspaceId");

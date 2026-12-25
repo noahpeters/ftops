@@ -1,5 +1,6 @@
 "use client";
 
+import { Applications } from "./Applications";
 import { ProvisioningIntegrations } from "./ProvisioningIntegrations";
 import { WorkspacePage } from "~/components/WorkspacePage";
 import { QuoSmsMappings } from "./QuoSmsMappings";
@@ -25,6 +26,7 @@ import {
 import type { WorkspaceRow } from "../workspaces/api";
 
 type IntegrationsPanelProps = {
+  canManageApplications: boolean;
   workspaceId: string | null;
   workspaces: WorkspaceRow[];
   websiteIntegrationId: string | null;
@@ -94,6 +96,7 @@ const styles = stylex.create({
 });
 
 export function IntegrationsPanel({
+  canManageApplications,
   workspaceId,
   workspaces,
   websiteIntegrationId,
@@ -306,6 +309,9 @@ export function IntegrationsPanel({
 
   return (
     <WorkspacePage label="Integrations" title="Integrations">
+      {canManageApplications && workspaceId && (
+        <Applications key={workspaceId} workspaceId={workspaceId} />
+      )}
       {workspaceId && <ProvisioningIntegrations workspaceId={workspaceId} />}
       <p className={stylex(styles.muted)}>
         Webhook endpoints:

@@ -6,7 +6,8 @@
   "scripts": {
     "dev": "react-router dev",
     "build": "react-router build",
-    "test": "npm run typecheck && npm run test:email",
+    "test": "npm run typecheck && npm run test:email && npm run test:applications",
+    "test:applications": "node --test tests/applications.test.mjs",
     "test:email": "node --test ../../scripts/email-ui.test.mjs",
     "typecheck": "tsc --noEmit && tsc -p tsconfig.node.json --noEmit",
     "preview": "react-router preview",
@@ -15,7 +16,7 @@
     "format:check": "prettier --check .",
     "fmt:check": "npm run format:check",
     "tidy": "npm run format:check && npm run lint && npm run typecheck",
-    "verify": "npm run tidy && npm run test:email",
+    "verify": "npm run tidy && npm run test:email && npm run test:applications",
     "deploy": "npm run verify && react-router build && wrangler deploy",
     "ci": "npm run verify"
   },

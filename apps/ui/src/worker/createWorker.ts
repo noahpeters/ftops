@@ -105,7 +105,12 @@ export function createWorker(build: ServerBuild) {
           }
         }
         if (isApi) return noStore(await handleApiProxyRequest(request, env));
-        return noStore(await renderDocument(request));
+        const page = noStore(await renderDocument(request));
+        if (url.searchParams.has("authorize")) {
+          page.headers.set("Content-Security-Policy", "frame-ancestors 'none'");
+          page.headers.set("Referrer-Policy", "no-referrer");
+        }
+        return page;
       } catch (error) {
         console.error(error);
         return noStore(new Response("Internal Server Error", { status: 500 }));

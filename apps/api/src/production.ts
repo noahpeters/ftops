@@ -1,3 +1,5 @@
+import { applicationApi } from "./applications/issuer";
+import { applicationClients } from "./applications/registry";
 import { recordRejection } from "./services/rejectedInquiries";
 import { processH2Inquiries } from "./services/h2InquiryQueue";
 import { WorkerEntrypoint } from "cloudflare:workers";
@@ -55,5 +57,12 @@ export class H2InquiryIntake extends WorkerEntrypoint<Env> {
     if (request.method === "POST" && new URL(request.url).pathname === "/rejected-inquiry")
       return await recordRejection(request, this.env, this.ctx);
     return await handleH2WebsiteIntake(request, this.env, this.ctx);
+  }
+}
+
+// Private service binding dedicated to this registered client. Never route public traffic here.
+export class ApplicationApi extends WorkerEntrypoint<Env> {
+  async fetch(request: Request) {
+    return await applicationApi(request, this.env, applicationClients.cabinitron);
   }
 }
