@@ -1,3 +1,4 @@
+import type { SharedCustomer } from "../../src/applications/directory";
 import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import type { ExecutionContext } from "@cloudflare/workers-types";
 import { applicationApi } from "../../src/applications/issuer";
@@ -250,5 +251,482 @@ describe("Private workspace authorization", () => {
         .status
     ).toBe(401);
     expect((await privateApi("verify", replacement.context, replacement.token)).status).toBe(200);
+  });
+});
+
+function sample(name: string): SharedCustomer {
+  return {
+    displayName: name,
+    companyName: name + " Joinery",
+    status: "active",
+    version: 0,
+    id: "",
+    primaryContactId: "new:sample-contact",
+    contacts: [
+      {
+        id: "new:sample-contact",
+        displayName: name + " Example",
+        email: "synthetic-" + name + "@example.test",
+        phone: "+1 (555) 010-1234",
+        role: "Buyer",
+        status: "active",
+      },
+    ],
+    addresses: [
+      {
+        id: "new:sample-address",
+        addressType: "project_site",
+        line1: "101 Example Place",
+        line2: "Unit 3",
+        city: "Sampleton",
+        region: "CA",
+        postalCode: "00000",
+        country: "US",
+        isPrimary: true,
+        status: "active",
+      },
+    ],
+  };
+}
+
+type Auth = Awaited<ReturnType<typeof connect>>;
+type Result = { customer: SharedCustomer; assigned: Record<string, string> };
+
+function access(a: Auth, enabled: boolean, user = a.context.workspaceId.toLowerCase()) {
+  const { workspaceId, authorizationId } = a.context;
+  return staff(user, "/customer-access", { workspaceId, authorizationId, enabled });
+}
+
+function directory(a: Auth, action: string, params: object) {
+  return privateApi("customers", { ...a.context, action, ...params }, a.token);
+}
+async function directoryAdmin(id: string, workspace = "X") {
+  const a = await connect(id, workspace);
+  expect((await access(a, true)).status).toBe(200);
+  return a;
+}
+
+async function add(a: Auth, name: string) {
+  const result = await directory(a, "create", {
+    customer: sample(name),
+    localId: name,
+    operationId: name,
+    confirmed: true,
+  });
+  expect(result.status).toBe(200);
+  return ((await result.json()) as Result).customer;
+}
+
+async function local(path: string, body: object, method = "POST") {
+  const req = new Request(origin + "/customers" + path, {
+    method,
+    headers: { Origin: origin },
+    body: JSON.stringify(body),
+  });
+  staffIdentity.set(req, { email: "x@example.test", native: true, workspaceId: "X" });
+  const response = await worker.fetch(req, fixture.env, {} as ExecutionContext);
+  expect(response.ok).toBe(true);
+  return response.json() as Promise<{
+    customer: { id: string };
+    contacts: { id: string }[];
+    addresses: { id: string }[];
+  }>;
+}
+
+describe("Authorized customer directory", () => {
+  it("keeps verification grants read-blind until a separate scoped administrator grant and after revocation", async () => {
+    const a = await connect("read-blind", "X"),
+      b = await directoryAdmin("read-blind-y", "Y");
+    expect((await directory(a, "search", { q: "" })).status).toBe(403);
+    await expect((await privateApi("verify", a.context, a.token)).json()).resolves.toMatchObject({
+      customerSync: false,
+    });
+    expect((await access(a, true, "y")).status).toBe(403);
+    expect((await access(b, true, "m")).status).toBe(403);
+    expect((await access(a, true, "")).status).toBe(403);
+    expect(
+      (
+        await staff(
+          "x",
+          "/customer-access",
+          { ...a.context, enabled: true },
+          "https://other.example.test"
+        )
+      ).status
+    ).toBe(403);
+    expect((await access(a, true)).status).toBe(200);
+    expect(await (await privateApi("verify", a.context, a.token)).json()).toMatchObject({
+      customerSync: true,
+    });
+    expect((await directory(a, "search", { q: "" })).status).toBe(200);
+    expect((await access(a, false)).status).toBe(200);
+    expect((await directory(a, "changes", { cursor: 0 })).status).toBe(403);
+    await access(a, true);
+    const renewed = await connect("read-blind", "X");
+    expect((await directory(a, "search", { q: "" })).status).toBe(401);
+    expect((await directory(renewed, "search", { q: "" })).status).toBe(403);
+    await access(renewed, true);
+    expect((await staff("x", "/revoke", renewed.context)).status).toBe(200);
+    expect((await directory(renewed, "changes", { cursor: 0 })).status).toBe(401);
+    expect((await directory(b, "changes", { cursor: 0 })).status).toBe(200);
+  });
+
+  it("deduplicates simultaneous creates and rejects changed payloads and ambiguous identities without auto-linking", async () => {
+    const a = await directoryAdmin("creates");
+    const body = {
+      localId: "local-alpha",
+      operationId: "op-alpha",
+      customer: sample("alpha"),
+      confirmed: false,
+    };
+    const r = await Promise.all([directory(a, "create", body), directory(a, "create", body)]);
+    expect(r.map((x) => x.status)).toEqual([200, 200]);
+    const [one, two] = await Promise.all(r.map((x) => x.json() as Promise<Result>));
+    expect(one).toEqual(two);
+    expect(one.customer.id).not.toBe(body.localId);
+    expect(one.customer.primaryContactId).toBe(one.assigned["new:sample-contact"]);
+    expect(one.customer.addresses[0].id).toBe(one.assigned["new:sample-address"]);
+    expect(one.customer.addresses[0].isPrimary).toBe(true);
+    expect(one.customer.version).toBeGreaterThan(1);
+    expect((await directory(a, "create", { ...body, customer: sample("other") })).status).toBe(409);
+    expect(
+      await (
+        await directory(a, "create", { ...body, operationId: "another-create-attempt" })
+      ).json()
+    ).toEqual(one);
+    const ambiguous = { ...body, localId: "unlinked", operationId: "another-create" };
+    expect(await (await directory(a, "create", ambiguous)).json()).toEqual({
+      error: "possible_match",
+    });
+    expect(
+      await fixture.db
+        .prepare("SELECT count(*) n FROM customers WHERE display_name='alpha'")
+        .first("n")
+    ).toBe(1);
+    expect((await directory(a, "create", { ...ambiguous, confirmed: true })).status).toBe(200);
+  });
+
+  it("rejects swapped A/X and B/Y grants, cursors, customers, contacts and addresses on every operation", async () => {
+    const a = await directoryAdmin("isolate-a"),
+      b = await directoryAdmin("isolate-b", "Y");
+    const x = await add(a, "private-x"),
+      y = await add(b, "private-y");
+    for (const [own, foreign] of [
+      [a, b],
+      [b, a],
+    ]) {
+      for (const action of ["get", "search", "changes", "batch", "create", "update"]) {
+        expect(
+          (await privateApi("customers", { ...foreign.context, action }, own.token)).status
+        ).toBe(401);
+        expect(
+          (await directory(own, action, { workspaceId: foreign.context.workspaceId })).status
+        ).toBe(401);
+      }
+    }
+    expect((await directory(a, "get", { id: y.id })).status).toBe(404);
+    expect(await (await directory(a, "search", { q: y.displayName })).json()).toEqual({
+      items: [],
+      more: false,
+    });
+    expect(await (await directory(b, "batch", { ids: [x.id, y.id] })).json()).toEqual({
+      items: [y],
+    });
+    const changes = (await (await directory(b, "changes", { cursor: 0 })).json()) as {
+      ids: string[];
+    };
+    expect(changes.ids).not.toContain(x.id);
+    for (const customer of [
+      y,
+      { ...x, addresses: y.addresses },
+      { ...x, contacts: y.contacts, primaryContactId: y.primaryContactId },
+    ]) {
+      expect(
+        (await directory(a, "update", { localId: "different", operationId: "bad-child", customer }))
+          .status
+      ).toBe(409);
+    }
+    expect(await (await directory(a, "get", { id: x.id })).json()).toEqual({
+      customer: x,
+      localId: "private-x",
+    });
+    const other = await directoryAdmin("also-authorized-on-X");
+    expect(await (await directory(other, "get", { id: x.id })).json()).toEqual({ customer: x });
+  });
+
+  it("captures existing staff writes and searches by name, contact, email, formatted phone and street", async () => {
+    const a = await directoryAdmin("native");
+    const {
+      customer: { id },
+    } = await local("", {
+      workspaceId: "X",
+      displayName: "Native Studio",
+      companyName: "Topaz Fabrication",
+      notes: "private CRM",
+      leadSource: "private lead",
+    });
+    await local("/" + id + "/contacts", {
+      displayName: "Synthetic Harper",
+      email: "harper@example.test",
+      phone: "+1 (650) 555-0199",
+      role: "Reviewer",
+      marketingEmailPermission: "allowed",
+      isPrimary: true,
+    });
+    await local("/" + id + "/addresses", {
+      line1: "101 Bluebell",
+      addressType: "billing",
+      isPrimary: true,
+    });
+    for (const q of [
+      "native studio",
+      "TOPAZ",
+      "Harper",
+      "harper@example.test",
+      "6505550199",
+      "Bluebell",
+    ]) {
+      const result = (await (await directory(a, "search", { q, offset: 0 })).json()) as {
+        items: SharedCustomer[];
+      };
+      expect(result.items.map((row) => row.id)).toContain(id);
+      expect(JSON.stringify(result)).not.toMatch(/private CRM|marketing|private lead|allowed/);
+    }
+    const before = (await (await directory(a, "get", { id })).json()) as Result;
+    const diff = (await (await directory(a, "changes", { cursor: 0 })).json()) as {
+      cursor: number;
+      ids: string[];
+    };
+    expect(diff.ids).toContain(id);
+    await local("/" + id, { displayName: "Renamed studio" }, "PATCH");
+    const newer = (await (await directory(a, "changes", { cursor: diff.cursor })).json()) as {
+      cursor: number;
+      ids: string[];
+    };
+    expect(newer.ids).toEqual([id]);
+    await local(
+      "/" + id + "/contacts/" + before.customer.contacts[0].id,
+      { role: "Site lead" },
+      "PATCH"
+    );
+    await local(
+      "/" + id + "/addresses/" + before.customer.addresses[0].id,
+      { addressType: "billing", line1: "202 Bluebell" },
+      "PATCH"
+    );
+    const change = (await (await directory(a, "changes", { cursor: newer.cursor })).json()) as {
+      cursor: number;
+      ids: string[];
+    };
+    expect(change.ids).toEqual([id]);
+    expect(await (await directory(a, "changes", { cursor: change.cursor })).json()).toEqual({
+      cursor: change.cursor,
+      ids: [],
+      more: false,
+    });
+    expect(
+      (
+        await directory(a, "update", {
+          localId: "native",
+          operationId: "stale",
+          customer: before.customer,
+        })
+      ).status
+    ).toBe(409);
+    const { customer } = (await (await directory(a, "get", { id })).json()) as Result;
+    expect(customer.contacts[0].role).toBe("Site lead");
+    expect(customer.addresses[0].line1).toBe("202 Bluebell");
+    const changed = { ...customer, status: "completed" };
+    const update = { localId: "native", operationId: "native-update", customer: changed };
+    const priorActivity = await fixture.db
+      .prepare("SELECT count(*) n FROM customer_activities WHERE customer_id=?")
+      .bind(id)
+      .first("n");
+    const confirmed = (await (await directory(a, "update", update)).json()) as Result;
+    expect(confirmed.customer.status).toBe("completed");
+    expect(
+      await fixture.db
+        .prepare("SELECT notes,lead_source FROM customers WHERE id=?")
+        .bind(id)
+        .first()
+    ).toEqual({ notes: "private CRM", lead_source: "private lead" });
+    expect(
+      await fixture.db
+        .prepare("SELECT marketing_email_permission FROM contacts WHERE customer_id=?")
+        .bind(id)
+        .first("marketing_email_permission")
+    ).toBe("allowed");
+    expect(
+      await fixture.db
+        .prepare("SELECT count(*) n FROM customer_activities WHERE customer_id=?")
+        .bind(id)
+        .first("n")
+    ).toBe(priorActivity);
+    expect(
+      await fixture.db
+        .prepare(
+          "SELECT count(*) n FROM contact_marketing_events WHERE contact_id IN (SELECT id FROM contacts WHERE customer_id=?)"
+        )
+        .bind(id)
+        .first("n")
+    ).toBe(1);
+    await local("/" + id, { displayName: "Later edit" }, "PATCH");
+    expect(await (await directory(a, "update", update)).json()).toEqual(confirmed);
+    expect(
+      await fixture.db
+        .prepare("SELECT display_name FROM customers WHERE id=?")
+        .bind(id)
+        .first("display_name")
+    ).toBe("Later edit");
+  });
+
+  it("tracks native archive and restore under the same customer and child IDs", async () => {
+    const a = await directoryAdmin("native-lifecycle");
+    const source = await add(a, "native-lifecycle");
+    const customerPath = "/" + source.id;
+    const contactPath = customerPath + "/contacts/" + source.contacts[0].id;
+    const addressPath = customerPath + "/addresses/" + source.addresses[0].id;
+    const current = async () =>
+      ((await (await directory(a, "get", { id: source.id })).json()) as Result).customer;
+    await local(contactPath, {}, "DELETE");
+    await local(addressPath, {}, "DELETE");
+    await local(customerPath, {}, "DELETE");
+    const archived = await current();
+    expect(archived).toMatchObject({
+      id: source.id,
+      status: "archived",
+      primaryContactId: null,
+      contacts: [{ id: source.contacts[0].id, status: "archived" }],
+      addresses: [{ id: source.addresses[0].id, status: "archived", isPrimary: false }],
+    });
+    await local(customerPath, { status: "active" }, "PATCH");
+    await local(contactPath, { status: "active", isPrimary: true }, "PATCH");
+    await local(addressPath, { status: "active" }, "PATCH");
+    const restored = await current();
+    expect(restored).toMatchObject({
+      id: source.id,
+      status: "active",
+      primaryContactId: source.primaryContactId,
+      contacts: [{ id: source.contacts[0].id, status: "active" }],
+      addresses: [{ id: source.addresses[0].id, status: "active", isPrimary: false }],
+    });
+    expect(restored.version).toBeGreaterThan(archived.version);
+    // Retrying an old operation after authorization rotation must acknowledge
+    // the original write without reverting later staff edits.
+    const renewed = await directoryAdmin("native-lifecycle");
+    expect(await add(renewed, "native-lifecycle")).toEqual(source);
+    expect(await (await directory(renewed, "get", { id: source.id })).json()).toEqual({
+      customer: restored,
+      localId: "native-lifecycle",
+    });
+    expect((await directory(a, "search", { q: "x".repeat(1024 * 1024) })).status).toBe(413);
+  });
+
+  it("maps independently identified children, archives and restores them and rejects unsafe writes", async () => {
+    const a = await directoryAdmin("lifecycle"),
+      customer = await add(a, "lifecycle");
+    const update = (customer: object) =>
+      directory(a, "update", { localId: "lifecycle", customer, operationId: crypto.randomUUID() });
+    const original = customer.contacts[0],
+      billing = customer.addresses[0];
+    expect((await update({ ...customer, notes: "private" })).status).toBe(400);
+    expect(
+      (
+        await update({
+          ...customer,
+          contacts: [{ ...original, marketingEmailPermission: "allowed" }],
+        })
+      ).status
+    ).toBe(400);
+    const second = { ...original, id: "new:second", role: "Secondary" };
+    const next = (await (
+      await update({
+        ...customer,
+        contacts: [original, second],
+        primaryContactId: second.id,
+        addresses: [
+          { ...billing, isPrimary: false },
+          { ...billing, id: "new:shipping", line1: "Shipping" },
+        ],
+      })
+    ).json()) as Result;
+    expect(next.customer.primaryContactId).toBe(next.assigned["new:second"]);
+    expect(next.customer.contacts).toHaveLength(2);
+    expect(next.customer.addresses.filter((a) => a.isPrimary).map((a) => a.line1)).toEqual([
+      "Shipping",
+    ]);
+    const archived = (await (
+      await update({
+        ...next.customer,
+        status: "archived",
+        primaryContactId: null,
+        contacts: [{ ...original, status: "archived" }],
+        addresses: [{ ...billing, status: "archived", isPrimary: false }],
+      })
+    ).json()) as Result;
+    expect(archived.customer.contacts).toHaveLength(2);
+    expect(archived.customer.addresses).toHaveLength(2);
+    expect(archived.customer.contacts.find((c) => c.id === original.id)?.status).toBe("archived");
+    expect(archived.customer.addresses.find((a) => a.id === billing.id)?.status).toBe("archived");
+    const restored = (await (
+      await update({
+        ...archived.customer,
+        status: "active",
+        primaryContactId: original.id,
+        contacts: [original],
+        addresses: [billing],
+      })
+    ).json()) as Result;
+    expect(restored.customer.primaryContactId).toBe(original.id);
+    expect(restored.customer.status).toBe("active");
+    expect(restored.customer.addresses.filter((a) => a.isPrimary)).toEqual([billing]);
+  });
+
+  it("serializes concurrent updates and bounds directory and change pages", async () => {
+    const a = await directoryAdmin("paging"),
+      c = await add(a, "concurrent");
+    const replies = await Promise.all(
+      ["left", "right"].map((displayName) =>
+        directory(a, "update", {
+          customer: { ...c, displayName },
+          localId: "concurrent",
+          operationId: displayName,
+        })
+      )
+    );
+    expect(replies.map((r) => r.status).sort()).toEqual([200, 409]);
+    await fixture.db
+      .prepare(
+        `WITH RECURSIVE pages(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM pages WHERE i<102)
+ INSERT INTO customers (workspace_id,id,display_name,created_at,updated_at) SELECT 'X','page-'||i,'Synthetic page','now','now' FROM pages`
+      )
+      .run();
+    const page = async (offset: number) =>
+      (await directory(a, "search", { q: "Synthetic page", offset })).json() as Promise<{
+        items: SharedCustomer[];
+        more: boolean;
+      }>;
+    const first = await page(0),
+      second = await page(15);
+    expect(first.more).toBe(true);
+    expect(first.items.length).toBe(15);
+    expect(new Set([...first.items, ...second.items].map((c) => c.id)).size).toBe(30);
+    expect(
+      (await directory(a, "batch", { ids: Array.from({ length: 16 }, (_, i) => "page-" + i) }))
+        .status
+    ).toBe(400);
+    const feed = (await (await directory(a, "changes", { cursor: 0 })).json()) as {
+      ids: string[];
+      cursor: number;
+      more: boolean;
+    };
+    expect(feed.more).toBe(true);
+    expect(feed.ids.length).toBe(100);
+    const tail = (await (await directory(a, "changes", { cursor: feed.cursor })).json()) as {
+      ids: string[];
+      more: boolean;
+    };
+    expect(tail.more).toBe(false);
+    expect(tail.ids.some((id) => feed.ids.includes(id))).toBe(false);
   });
 });

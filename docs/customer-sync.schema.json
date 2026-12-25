@@ -1,0 +1,692 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Private ApplicationApi POST /v1/customers · request",
+  "description": "The authenticated service channel determines the client. Each identity must match the bearer grant. See $defs for reply and supplemental access schemas.",
+  "$ref": "#/$defs/request",
+  "$defs": {
+    "request": {
+      "oneOf": [
+        {
+          "type": "object",
+          "properties": {
+            "workspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "externalWorkspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "installationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "authorizationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "action": {
+              "const": "search"
+            },
+            "q": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 0
+            },
+            "offset": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "workspaceId",
+            "externalWorkspaceId",
+            "installationId",
+            "authorizationId",
+            "action",
+            "q",
+            "offset"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "workspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "externalWorkspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "installationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "authorizationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "action": {
+              "const": "get"
+            },
+            "id": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            }
+          },
+          "required": [
+            "workspaceId",
+            "externalWorkspaceId",
+            "installationId",
+            "authorizationId",
+            "action",
+            "id"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "workspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "externalWorkspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "installationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "authorizationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "action": {
+              "const": "batch"
+            },
+            "ids": {
+              "type": "array",
+              "items": {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              "maxItems": 15
+            }
+          },
+          "required": [
+            "workspaceId",
+            "externalWorkspaceId",
+            "installationId",
+            "authorizationId",
+            "action",
+            "ids"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "workspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "externalWorkspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "installationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "authorizationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "action": {
+              "const": "changes"
+            },
+            "cursor": {
+              "type": "integer",
+              "minimum": 0
+            }
+          },
+          "required": [
+            "workspaceId",
+            "externalWorkspaceId",
+            "installationId",
+            "authorizationId",
+            "action",
+            "cursor"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "workspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "externalWorkspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "installationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "authorizationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "action": {
+              "const": "create"
+            },
+            "operationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "localId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "customer": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/customer"
+                },
+                {
+                  "properties": {
+                    "id": {
+                      "const": ""
+                    },
+                    "version": {
+                      "const": 0
+                    }
+                  }
+                }
+              ]
+            },
+            "confirmed": {
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "workspaceId",
+            "externalWorkspaceId",
+            "installationId",
+            "authorizationId",
+            "action",
+            "operationId",
+            "localId",
+            "customer",
+            "confirmed"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
+          "properties": {
+            "workspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "externalWorkspaceId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "installationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "authorizationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "action": {
+              "const": "update"
+            },
+            "operationId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "localId": {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            "customer": {
+              "allOf": [
+                {
+                  "$ref": "#/$defs/customer"
+                },
+                {
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "maxLength": 256,
+                      "minLength": 1
+                    },
+                    "version": {
+                      "minimum": 1
+                    }
+                  }
+                }
+              ]
+            }
+          },
+          "required": [
+            "workspaceId",
+            "externalWorkspaceId",
+            "installationId",
+            "authorizationId",
+            "action",
+            "operationId",
+            "localId",
+            "customer"
+          ],
+          "additionalProperties": false
+        }
+      ]
+    },
+    "customer": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 0
+        },
+        "version": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "displayName": {
+          "type": "string",
+          "maxLength": 160,
+          "minLength": 1
+        },
+        "companyName": {
+          "type": "string",
+          "maxLength": 160,
+          "minLength": 0
+        },
+        "status": {
+          "enum": [
+            "lead",
+            "active",
+            "completed",
+            "archived"
+          ]
+        },
+        "primaryContactId": {
+          "anyOf": [
+            {
+              "type": "string",
+              "maxLength": 256,
+              "minLength": 1
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "contacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              "displayName": {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 1
+              },
+              "email": {
+                "type": "string",
+                "maxLength": 254,
+                "minLength": 0
+              },
+              "phone": {
+                "type": "string",
+                "maxLength": 80,
+                "minLength": 0
+              },
+              "role": {
+                "type": "string",
+                "maxLength": 160,
+                "minLength": 0
+              },
+              "status": {
+                "enum": [
+                  "active",
+                  "inactive",
+                  "archived"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "displayName",
+              "email",
+              "phone",
+              "role",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 100
+        },
+        "addresses": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "maxLength": 256,
+                "minLength": 1
+              },
+              "addressType": {
+                "enum": [
+                  "billing",
+                  "shipping",
+                  "project_site",
+                  "other"
+                ]
+              },
+              "line1": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 0
+              },
+              "line2": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 0
+              },
+              "city": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 0
+              },
+              "region": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 0
+              },
+              "postalCode": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 0
+              },
+              "country": {
+                "type": "string",
+                "maxLength": 512,
+                "minLength": 0
+              },
+              "isPrimary": {
+                "type": "boolean"
+              },
+              "status": {
+                "enum": [
+                  "active",
+                  "archived"
+                ]
+              }
+            },
+            "required": [
+              "id",
+              "addressType",
+              "line1",
+              "line2",
+              "city",
+              "region",
+              "postalCode",
+              "country",
+              "isPrimary",
+              "status"
+            ],
+            "additionalProperties": false
+          },
+          "maxItems": 100
+        }
+      },
+      "required": [
+        "id",
+        "version",
+        "displayName",
+        "companyName",
+        "status",
+        "primaryContactId",
+        "contacts",
+        "addresses"
+      ],
+      "additionalProperties": false
+    },
+    "searchResult": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/customer"
+          },
+          "maxItems": 15
+        },
+        "more": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "items",
+        "more"
+      ],
+      "additionalProperties": false
+    },
+    "batchResult": {
+      "type": "object",
+      "properties": {
+        "items": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/customer"
+          },
+          "maxItems": 15
+        }
+      },
+      "required": [
+        "items"
+      ],
+      "additionalProperties": false
+    },
+    "getResult": {
+      "type": "object",
+      "properties": {
+        "customer": {
+          "$ref": "#/$defs/customer"
+        },
+        "localId": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "customer"
+      ],
+      "additionalProperties": false
+    },
+    "mutationResult": {
+      "type": "object",
+      "properties": {
+        "customer": {
+          "$ref": "#/$defs/customer"
+        },
+        "assigned": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          }
+        }
+      },
+      "required": [
+        "customer",
+        "assigned"
+      ],
+      "additionalProperties": false
+    },
+    "changesResult": {
+      "type": "object",
+      "properties": {
+        "ids": {
+          "type": "array",
+          "items": {
+            "type": "string",
+            "maxLength": 256,
+            "minLength": 1
+          },
+          "maxItems": 100
+        },
+        "cursor": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "more": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "ids",
+        "cursor",
+        "more"
+      ],
+      "additionalProperties": false
+    },
+    "grantRequest": {
+      "type": "object",
+      "properties": {
+        "workspaceId": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 1
+        },
+        "authorizationId": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 1
+        },
+        "enabled": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "workspaceId",
+        "authorizationId",
+        "enabled"
+      ],
+      "additionalProperties": false
+    },
+    "error": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "type": "string",
+          "maxLength": 256,
+          "minLength": 1
+        }
+      },
+      "required": [
+        "error"
+      ],
+      "additionalProperties": false
+    }
+  },
+  "examples": [
+    {
+      "workspaceId": "X",
+      "externalWorkspaceId": "A",
+      "installationId": "install-a",
+      "authorizationId": "grant-x",
+      "action": "search",
+      "q": "studio",
+      "offset": 0
+    },
+    {
+      "workspaceId": "X",
+      "externalWorkspaceId": "A",
+      "installationId": "install-a",
+      "authorizationId": "grant-x",
+      "action": "create",
+      "localId": "local-7",
+      "operationId": "op-1",
+      "confirmed": false,
+      "customer": {
+        "id": "",
+        "version": 0,
+        "displayName": "Synthetic Studio",
+        "companyName": "",
+        "status": "active",
+        "primaryContactId": "new:one",
+        "contacts": [
+          {
+            "id": "new:one",
+            "displayName": "Example Contact",
+            "email": "owner@example.test",
+            "phone": "",
+            "role": "Buyer",
+            "status": "active"
+          }
+        ],
+        "addresses": []
+      }
+    },
+    {
+      "workspaceId": "X",
+      "externalWorkspaceId": "A",
+      "installationId": "install-a",
+      "authorizationId": "grant-x",
+      "action": "changes",
+      "cursor": 0
+    }
+  ]
+}

@@ -1,3 +1,5 @@
+import { directoryOperation, directoryPayload } from "./directory";
+import { accessSql } from "./directoryProjection";
 import { sha256Hex } from "../lib/hash";
 import { json } from "../lib/http";
 import { noStore } from "../lib/security";
@@ -213,15 +215,36 @@ async function authenticated(
     return fail("expired", 401);
   }
   if (operation === "revoke") return await revoke(env, grant.id, grant.workspace_id, client.id);
+  const customerSync = Boolean(
+    client.supplemental?.includes("customers:sync") &&
+    (await env.DB.prepare(accessSql).bind(grant.workspace_id, grant.id).first<number>("enabled"))
+  );
+  if (operation === "customers") {
+    if (!customerSync) return fail("forbidden", 403);
+    if (!validString(body.installationId) || !validString(body.externalWorkspaceId))
+      return invalidGrant();
+    return await directoryOperation(
+      env,
+      {
+        authorizationId: grant.id,
+        workspaceId: grant.workspace_id,
+        clientId: client.id,
+        externalWorkspaceId: body.externalWorkspaceId,
+        installationId: body.installationId,
+      },
+      body
+    );
+  }
   const result = await verified(env, grant.id).run();
-  return result.meta.changes ? json(identity(grant)) : fail("revoked", 401);
+  return result.meta.changes ? json({ ...identity(grant), customerSync }) : fail("revoked", 401);
 }
 
 async function dispatch(request: Request, env: Env, client: Client) {
   const url = new URL(request.url);
-  const operation = url.pathname.match(/^\/v1\/(requests|token|verify|revoke)$/)?.[1];
+  const operation = url.pathname.match(/^\/v1\/(requests|token|verify|revoke|customers)$/)?.[1];
   if (request.method !== "POST" || !operation || url.search) return fail();
-  const body = await payload(request);
+  const body = operation === "customers" ? await directoryPayload(request) : await payload(request);
+  if (!body) return fail("too_large", 413);
   if (
     !validString(body.installationId) ||
     !validString(body.externalWorkspaceId) ||
@@ -253,6 +276,7 @@ async function dispatch(request: Request, env: Env, client: Client) {
     return await exchange(env, client, body);
   }
   if (
+    operation !== "customers" &&
     !only(
       "workspaceId",
       "authorizationId",

@@ -72,6 +72,7 @@ test("only the verified staff binding can dispatch grant requests, without spoof
     403
   );
   for (const [path, method] of [
+    ["/customer-access", "GET"],
     ["/revoke", "GET"],
     ["", "DELETE"],
     ["", "PATCH"],
@@ -85,6 +86,7 @@ test("only the verified staff binding can dispatch grant requests, without spoof
     ["/consent?requestId=test", "GET"],
     ["/consent", "POST"],
     ["/revoke", "POST"],
+    ["/customer-access", "POST"],
   ]) {
     const response = await handleApiProxyRequest(request(path, method), env, identity);
     assert.equal(response.status, 200);

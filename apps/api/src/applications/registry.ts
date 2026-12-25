@@ -6,6 +6,7 @@ export type Client = {
   name: string;
   redirectUri: string;
   scopes: string[];
+  supplemental?: string[];
 };
 
 // Each client has a dedicated authenticated channel. Never dispatch by a submitted clientId.
@@ -15,6 +16,7 @@ export const applicationClients: Record<string, Client> = {
     name: "Cabinitron",
     redirectUri: "https://cabinitron.com/api/applications/callback",
     scopes: ["connection:verify"],
+    supplemental: ["customers:sync"],
   },
 };
 

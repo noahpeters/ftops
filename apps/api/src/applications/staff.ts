@@ -1,3 +1,4 @@
+import { nowISO } from "../lib/utils";
 import { canAdminWorkspace, type Actor } from "../lib/access";
 import { sha256Hex } from "../lib/hash";
 import { json } from "../lib/http";
@@ -102,6 +103,24 @@ export async function handleApplications(
   )
     return forbidden();
 
+  // This approval cannot be inferred from verification-only consent.
+  if (request.method === "POST" && segments.length === 1 && segments[0] === "customer-access") {
+    const { authorizationId, enabled } = body;
+    if (!validString(authorizationId) || typeof enabled !== "boolean") return fail();
+    const clientId = await env.DB.prepare(
+      "SELECT client_id FROM application_authorizations WHERE id=? AND workspace_id=? AND status='connected'"
+    )
+      .bind(authorizationId, workspaceId)
+      .first<string>("client_id");
+    if (!clientId || !applicationClients[clientId]?.supplemental?.includes("customers:sync"))
+      return forbidden();
+    const result = await env.DB.prepare(
+      "INSERT INTO application_directory_access (workspace_id,authorization_id,enabled,changed_at,changed_by) SELECT workspace_id,id,?,?,? FROM application_authorizations WHERE id=? AND workspace_id=? AND client_id=? AND status='connected'"
+    )
+      .bind(Number(enabled), nowISO(), actor.email, authorizationId, workspaceId, clientId)
+      .run();
+    return result.meta.changes ? json({ ok: true, customerSync: enabled }) : forbidden();
+  }
   if (request.method === "GET" && !segments.length) {
     const result = await env.DB.prepare(
       `SELECT id AS authorizationId,client_id,installation_id AS installationId,

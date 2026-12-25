@@ -1,3 +1,4 @@
+import { STATUSES, CONTACT_STATUSES, ADDRESS_TYPES, isValidEmail } from "../lib/customerFields";
 import { handleCustomerSms } from "./quoSms";
 import {
   classifyCustomer,
@@ -63,12 +64,8 @@ const CUSTOMER_SORT_COLUMNS = new Map([
   ["work", "open_estimate_count"],
 ]);
 
-const STATUSES = ["lead", "active", "completed", "archived"];
-const CONTACT_STATUSES = ["active", "inactive", "archived"];
 const OPPORTUNITY_TYPES = ["furniture", "cabinets", "other"];
 const OPPORTUNITY_STATUSES = ["scoping", "quoted", "accepted", "lost"];
-const ADDRESS_TYPES = ["billing", "shipping", "project_site", "other"];
-
 export async function handleCustomers(
   segments: string[],
   request: Request,
@@ -270,8 +267,11 @@ export async function handleCustomers(
       if (body.status !== undefined) {
         const status = string(body.status);
         if (!STATUSES.includes(status)) return badRequest("invalid_status");
-        updates.push("status=?");
-        values.push(status);
+        updates.push(
+          "status=?",
+          "archived_at=CASE WHEN ?='archived' THEN coalesce(archived_at,?) ELSE NULL END"
+        );
+        values.push(status, status, nowISO());
       }
       if (!updates.length) return badRequest("no_updates");
       updates.push("updated_at=?");
@@ -439,7 +439,9 @@ export async function handleCustomers(
           body.lastName === undefined ? string(row.last_name) : string(body.lastName);
         const displayName =
           body.displayName === undefined
-            ? [firstName, lastName].filter(Boolean).join(" ") || string(row.display_name)
+            ? body.firstName === undefined && body.lastName === undefined
+              ? string(row.display_name)
+              : [firstName, lastName].filter(Boolean).join(" ") || string(row.display_name)
             : string(body.displayName) || [firstName, lastName].filter(Boolean).join(" ");
         if (!displayName) return badRequest("display_name_required");
         const email = body.email === undefined ? nullable(row.email) : nullable(body.email);
@@ -465,8 +467,9 @@ export async function handleCustomers(
             id
           )
           .run();
-        if (status === "archived") await clearPrimaryContact(env, workspaceId, customerId, id, now);
-        else if (isPrimary) await setPrimaryContact(env, workspaceId, customerId, id, now);
+        if (status !== "active" || !isPrimary)
+          await clearPrimaryContact(env, workspaceId, customerId, id, now);
+        else await setPrimaryContact(env, workspaceId, customerId, id, now);
       } else {
         const firstName = string(body.firstName);
         const lastName = string(body.lastName);
@@ -521,6 +524,38 @@ export async function handleCustomers(
       }
       await enqueueQuoContactSync(env, workspaceId, customerId, id);
     } else {
+      if (segments.length === 3) {
+        if (request.method === "GET") {
+          const address = await env.DB.prepare(
+            "SELECT * FROM customer_addresses WHERE id=? AND workspace_id=? AND customer_id=?"
+          )
+            .bind(id, workspaceId, customerId)
+            .first();
+          return address ? json(address) : notFound("Address not found");
+        }
+        // Retain the exact address identity. Restoring a former primary must
+        // not displace a newer primary selected while this one was archived.
+        if (request.method === "DELETE" || body.status !== undefined) {
+          const archive = request.method === "DELETE" || body.status === "archived";
+          if (
+            request.method !== "DELETE" &&
+            (Object.keys(body).length !== 1 || (!archive && body.status !== "active"))
+          )
+            return badRequest("invalid_address_status");
+          const result = await env.DB.prepare(
+            `UPDATE customer_addresses
+            SET archived_at=CASE WHEN ? THEN coalesce(archived_at,?) ELSE NULL END,
+              is_primary=CASE WHEN ? THEN 0 ELSE is_primary END,updated_at=?
+            WHERE id=? AND workspace_id=? AND customer_id=?`
+          )
+            .bind(Number(archive), now, Number(archive), now, id, workspaceId, customerId)
+            .run();
+          if (!result.meta.changes) return notFound("Address not found");
+          return request.method === "DELETE"
+            ? json({ archived: true })
+            : json(await loadDetail(env, workspaceId, customerId));
+        }
+      }
       const addressType = string(body.addressType);
       if (!ADDRESS_TYPES.includes(addressType)) return badRequest("invalid_address_type");
       const fields = [
@@ -535,15 +570,15 @@ export async function handleCustomers(
       ];
       if (segments.length === 3) {
         const row = await env.DB.prepare(
-          `SELECT id FROM customer_addresses WHERE id=? AND customer_id=? AND workspace_id=?`
+          `SELECT id FROM customer_addresses WHERE id=? AND customer_id=? AND workspace_id=? AND archived_at IS NULL`
         )
           .bind(id, customerId, workspaceId)
           .first();
         if (!row) return notFound("Address not found");
         await env.DB.prepare(
-          `UPDATE customer_addresses SET address_type=?,line1=?,line2=?,city=?,region=?,postal_code=?,country=?,is_primary=?,updated_at=? WHERE id=?`
+          `UPDATE customer_addresses SET address_type=?,line1=?,line2=?,city=?,region=?,postal_code=?,country=?,is_primary=?,updated_at=? WHERE id=? AND workspace_id=? AND customer_id=? AND archived_at IS NULL`
         )
-          .bind(addressType, ...fields, id)
+          .bind(addressType, ...fields, id, workspaceId, customerId)
           .run();
       } else
         await env.DB.prepare(
@@ -1026,7 +1061,7 @@ async function loadDetail(env: Env, workspaceId: string, id: string) {
     ),
     addresses: await listRows(
       env,
-      `SELECT * FROM customer_addresses WHERE workspace_id=? AND customer_id=? ORDER BY is_primary DESC,address_type`,
+      `SELECT * FROM customer_addresses WHERE workspace_id=? AND customer_id=? AND archived_at IS NULL ORDER BY is_primary DESC,address_type`,
       workspaceId,
       id
     ),
@@ -1154,9 +1189,6 @@ function parseNumber(value: string | null, fallback: number) {
 }
 function clampNumber(value: number, min: number, max: number) {
   return Math.min(Math.max(value, min), max);
-}
-function isValidEmail(value: string) {
-  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
 }
 function safeStorageName(value: string) {
   return value.replace(/[^a-zA-Z0-9._-]+/g, "_").slice(-160) || "file";
