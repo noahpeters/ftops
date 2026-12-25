@@ -159,6 +159,10 @@ export async function handleApiProxyRequest(
     return jsonError("origin_not_allowed", 403);
   }
 
+  // Application grants must use the verified staff session, including in legacy proxy modes.
+  if (!identity && /^\/integrations\/applications(?:\/|$)/.test(path))
+    return jsonError("unauthorized", 401);
+
   if (!identity && !hasAccessHeader(request.headers)) {
     return jsonError("unauthorized", 401);
   }
@@ -216,6 +220,15 @@ function hasAccessHeader(headers: Headers) {
 
 function isAllowed(path: string, method: string) {
   const normalizedMethod = method.toUpperCase();
+  // Resolve reserved paths before the generic /integrations/:id routes.
+  if (/^\/integrations\/applications(?:\/|$)/.test(path)) {
+    return (
+      (path === "/integrations/applications" && normalizedMethod === "GET") ||
+      (path === "/integrations/applications/consent" &&
+        ["GET", "POST"].includes(normalizedMethod)) ||
+      (path === "/integrations/applications/revoke" && normalizedMethod === "POST")
+    );
+  }
   return ALLOWLIST.some((entry) => entry.pattern.test(path) && entry.methods.has(normalizedMethod));
 }
 

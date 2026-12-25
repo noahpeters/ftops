@@ -40,6 +40,7 @@ import { RecordSidebar } from "./features/planPreview/RecordSidebar";
 import { ProjectsPanel } from "./features/projects/ProjectsPanel";
 import { TemplatesPanel } from "./features/templates/TemplatesPanel";
 import { createProjectFromRecord, materializeProject } from "./features/projects/api";
+import { ApplicationConsent } from "./features/integrations/Applications";
 import { IntegrationsPanel } from "./features/integrations/IntegrationsPanel";
 import { IngestPanel } from "./features/ingest/IngestPanel";
 import { listWorkspaces, type WorkspaceRow } from "./features/workspaces/api";
@@ -314,6 +315,9 @@ export function useAppState(): AppContextValue {
 export default function App(): JSX.Element {
   const navigate = useNavigate();
   const location = useLocation();
+  const selectingGrant =
+    /^\/integrations\/?$/i.test(location.pathname) &&
+    new URLSearchParams(location.search).has("authorize");
 
   const [recordUri, setRecordUri] = useState<string>("");
   const [autoRunOnSelect, setAutoRunOnSelect] = useState<boolean>(true);
@@ -755,22 +759,24 @@ export default function App(): JSX.Element {
                 <Icon name="table" />
                 ftops
               </span>
-              <div className={stylex(styles.workspaceSelect)}>
-                <Select
-                  id="workspace-select"
-                  aria-label="Workspace"
-                  value={selectedWorkspaceId ?? ""}
-                  onChange={(event) => setSelectedWorkspaceId(event.target.value)}
-                  disabled={workspaceLoading || workspaces.length === 0}
-                >
-                  {workspaces.length === 0 && <option value="">Workspace</option>}
-                  {workspaces.map((workspace) => (
-                    <option key={workspace.id} value={workspace.id}>
-                      {workspace.name}
-                    </option>
-                  ))}
-                </Select>
-              </div>
+              {!selectingGrant && (
+                <div className={stylex(styles.workspaceSelect)}>
+                  <Select
+                    id="workspace-select"
+                    aria-label="Workspace"
+                    value={selectedWorkspaceId ?? ""}
+                    onChange={(event) => setSelectedWorkspaceId(event.target.value)}
+                    disabled={workspaceLoading || workspaces.length === 0}
+                  >
+                    {workspaces.length === 0 && <option value="">Workspace</option>}
+                    {workspaces.map((workspace) => (
+                      <option key={workspace.id} value={workspace.id}>
+                        {workspace.name}
+                      </option>
+                    ))}
+                  </Select>
+                </div>
+              )}
               {import.meta.env.DEV && (
                 <TextInput
                   id="debug-email"
@@ -1405,6 +1411,7 @@ export function TasksRoute(): JSX.Element {
 export function IntegrationsRoute(): JSX.Element {
   const { selectedWorkspaceId, workspaces, actor, actorLoading, websiteIntegrationId } =
     useAppState();
+  const requestId = new URLSearchParams(useLocation().search).get("authorize");
   const isWorkspaceAdmin = Boolean(
     actor?.isSystemAdmin ||
     (selectedWorkspaceId && actor?.workspaceAdminIds.includes(selectedWorkspaceId))
@@ -1416,11 +1423,23 @@ export function IntegrationsRoute(): JSX.Element {
       </section>
     );
   }
+  // Consent has its own admin-filtered workspace list. Do not bind a grant to the
+  // dashboard's default selection or to the workspace query parameter.
+  if (requestId) {
+    return actor?.workspaceAdminIds.length ? (
+      <ApplicationConsent key={requestId} requestId={requestId} />
+    ) : (
+      <NotAuthorized />
+    );
+  }
   if (!isWorkspaceAdmin) {
     return <NotAuthorized />;
   }
   return (
     <IntegrationsPanel
+      canManageApplications={
+        !!selectedWorkspaceId && !!actor?.workspaceAdminIds.includes(selectedWorkspaceId)
+      }
       workspaceId={selectedWorkspaceId}
       workspaces={workspaces}
       websiteIntegrationId={websiteIntegrationId}

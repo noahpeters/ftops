@@ -1,0 +1,287 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Connected applications v1 private request bodies",
+  "oneOf": [
+    {
+      "$ref": "#/$defs/requests"
+    },
+    {
+      "$ref": "#/$defs/exchange"
+    },
+    {
+      "$ref": "#/$defs/refresh"
+    },
+    {
+      "$ref": "#/$defs/verifyOrRevoke"
+    }
+  ],
+  "$defs": {
+    "requests": {
+      "type": "object",
+      "properties": {
+        "installationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "externalWorkspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "clientId": {
+          "const": "cabinitron"
+        },
+        "externalWorkspaceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "redirectUri": {
+          "const": "https://cabinitron.com/api/applications/callback"
+        },
+        "scopes": {
+          "const": ["connection:verify"]
+        },
+        "state": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "codeChallenge": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "refreshChallenge": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "expectedWorkspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": [
+        "installationId",
+        "externalWorkspaceId",
+        "clientId",
+        "externalWorkspaceName",
+        "redirectUri",
+        "scopes",
+        "state",
+        "codeChallenge",
+        "refreshChallenge"
+      ],
+      "additionalProperties": false
+    },
+    "exchange": {
+      "type": "object",
+      "properties": {
+        "installationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "externalWorkspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "grantType": {
+          "const": "authorization_code"
+        },
+        "code": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "codeVerifier": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "redirectUri": {
+          "const": "https://cabinitron.com/api/applications/callback"
+        }
+      },
+      "required": [
+        "installationId",
+        "externalWorkspaceId",
+        "grantType",
+        "code",
+        "codeVerifier",
+        "redirectUri"
+      ],
+      "additionalProperties": false
+    },
+    "refresh": {
+      "type": "object",
+      "properties": {
+        "installationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "externalWorkspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "authorizationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "grantType": {
+          "const": "refresh_token"
+        },
+        "refreshToken": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": [
+        "installationId",
+        "externalWorkspaceId",
+        "authorizationId",
+        "workspaceId",
+        "grantType",
+        "refreshToken"
+      ],
+      "additionalProperties": false
+    },
+    "verifyOrRevoke": {
+      "type": "object",
+      "properties": {
+        "installationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "externalWorkspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "authorizationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        }
+      },
+      "required": ["installationId", "externalWorkspaceId", "authorizationId", "workspaceId"],
+      "additionalProperties": false
+    },
+    "requestResult": {
+      "type": "object",
+      "properties": {
+        "requestId": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        }
+      },
+      "required": ["requestId"],
+      "additionalProperties": false
+    },
+    "grant": {
+      "type": "object",
+      "properties": {
+        "authorizationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "workspaceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "scopes": {
+          "const": ["connection:verify"]
+        }
+      },
+      "required": ["authorizationId", "workspaceId", "workspaceName", "scopes"],
+      "additionalProperties": false
+    },
+    "tokenResult": {
+      "type": "object",
+      "properties": {
+        "authorizationId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "workspaceId": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "workspaceName": {
+          "type": "string",
+          "minLength": 1,
+          "maxLength": 256
+        },
+        "scopes": {
+          "const": ["connection:verify"]
+        },
+        "accessToken": {
+          "type": "string",
+          "pattern": "^[A-Za-z0-9_-]{43}$"
+        },
+        "expiresIn": {
+          "const": 300
+        }
+      },
+      "required": [
+        "authorizationId",
+        "workspaceId",
+        "workspaceName",
+        "scopes",
+        "accessToken",
+        "expiresIn"
+      ],
+      "additionalProperties": false
+    },
+    "revoked": {
+      "type": "object",
+      "properties": {
+        "ok": {
+          "const": true
+        }
+      },
+      "required": ["ok"],
+      "additionalProperties": false
+    },
+    "failure": {
+      "type": "object",
+      "properties": {
+        "error": {
+          "enum": [
+            "invalid_request",
+            "invalid_grant",
+            "expired",
+            "revoked",
+            "forbidden",
+            "conflict",
+            "unavailable"
+          ]
+        }
+      },
+      "required": ["error"],
+      "additionalProperties": false
+    }
+  }
+}
