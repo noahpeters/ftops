@@ -1,5 +1,6 @@
 "use client";
 
+import { EventProducers } from "./EventProducers";
 import { ProvisioningIntegrations } from "./ProvisioningIntegrations";
 import { WorkspacePage } from "~/components/WorkspacePage";
 import { QuoSmsMappings } from "./QuoSmsMappings";
@@ -307,6 +308,7 @@ export function IntegrationsPanel({
   return (
     <WorkspacePage label="Integrations" title="Integrations">
       {workspaceId && <ProvisioningIntegrations workspaceId={workspaceId} />}
+      {workspaceId && <EventProducers key={workspaceId} workspaceId={workspaceId} />}
       <p className={stylex(styles.muted)}>
         Webhook endpoints:
         <br />
@@ -519,7 +521,7 @@ export function IntegrationsPanel({
       )}
       <Panel title="Existing integrations">
         {loading && <Status>Loading integrations…</Status>}
-        {integrations.length === 0 && !loading && <Status>No integrations yet.</Status>}
+        {integrations.length === 0 && !loading && <Status>No other integrations yet.</Status>}
         {integrations.map((integration) => (
           <Section
             key={integration.id}
