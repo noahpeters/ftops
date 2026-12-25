@@ -124,6 +124,13 @@ const ALLOWLIST: AllowlistEntry[] = [
     methods: new Set(["POST"]),
     pattern: /^\/workspaces\/[^/]+\/users\/[^/]+\/daily-summary$/,
   },
+  { methods: new Set(["GET", "POST"]), pattern: /^\/integrations\/event-producers$/ },
+  { methods: new Set(["PATCH"]), pattern: /^\/integrations\/event-producers\/[\w-]+$/ },
+  { methods: new Set(["GET"]), pattern: /^\/integrations\/event-producers\/[\w-]+\/events$/ },
+  {
+    methods: new Set(["POST"]),
+    pattern: /^\/integrations\/event-producers\/[\w-]+\/events\/[\w-]+$/,
+  },
   { methods: new Set(["GET", "POST"]), pattern: /^\/integrations$/ },
   { methods: new Set(["GET"]), pattern: /^\/integrations\/qbo\/(?:connect|callback|status)$/ },
   { methods: new Set(["POST"]), pattern: /^\/integrations\/qbo\/(?:disconnect|bootstrap)$/ },

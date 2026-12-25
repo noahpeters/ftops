@@ -1,3 +1,4 @@
+import { manageProducers } from "../customerEvents/administration";
 import { handleSmsMappings } from "./quoSms";
 import { badRequest, forbidden, json, methodNotAllowed, notFound, serverError } from "../lib/http";
 import type { Env } from "../lib/types";
@@ -38,6 +39,9 @@ export async function handleIntegrations(
     return forbidden("csrf_origin_invalid");
   }
 
+  if (segments[0] === "event-producers")
+    return await manageProducers(segments.slice(1), request, env, url, actor);
+
   if (segments.length === 0) {
     if (request.method === "GET") {
       const workspaceId = url.searchParams.get("workspaceId");
@@ -47,7 +51,7 @@ export async function handleIntegrations(
       if (!workspaceId && !actor.isSystemAdmin) {
         return forbidden("forbidden");
       }
-      const filters: string[] = [];
+      const filters: string[] = ["integrations.provider<>'event_producer'"];
       const bindings: string[] = [];
       if (workspaceId) {
         filters.push("integrations.workspace_id = ?");
@@ -228,7 +232,9 @@ export async function handleIntegrations(
         body = {};
       }
 
-      const existing = await env.DB.prepare(`SELECT * FROM integrations WHERE id = ?`)
+      const existing = await env.DB.prepare(
+        `SELECT * FROM integrations WHERE id = ? AND provider<>'event_producer'`
+      )
         .bind(integrationId)
         .first();
       if (!existing) {
@@ -336,7 +342,7 @@ export async function handleIntegrations(
       const integration = await env.DB.prepare(
         `SELECT id, workspace_id, provider, environment, external_account_id,
                 display_name, secrets_key_id, is_active, created_at, updated_at
-         FROM integrations WHERE id = ?`
+         FROM integrations WHERE id = ? AND provider<>'event_producer'`
       )
         .bind(integrationId)
         .first();
@@ -351,7 +357,9 @@ export async function handleIntegrations(
     }
 
     if (request.method === "DELETE") {
-      const existing = await env.DB.prepare(`SELECT workspace_id FROM integrations WHERE id = ?`)
+      const existing = await env.DB.prepare(
+        `SELECT workspace_id FROM integrations WHERE id = ? AND provider<>'event_producer'`
+      )
         .bind(integrationId)
         .first<{ workspace_id: string }>();
       if (!existing) {
@@ -376,7 +384,7 @@ export async function handleIntegrations(
       const integration = await env.DB.prepare(
         `SELECT id, workspace_id, provider, environment, external_account_id,
                 display_name, secrets_key_id, is_active, created_at, updated_at
-         FROM integrations WHERE id = ?`
+         FROM integrations WHERE id = ? AND provider<>'event_producer'`
       )
         .bind(integrationId)
         .first();

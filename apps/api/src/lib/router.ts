@@ -1,3 +1,4 @@
+import { handleProducerApi } from "../customerEvents/api";
 import { handleInquiryReplies } from "../routes/inquiryReplies";
 import { handleWebsiteIntake, handleWebsiteSubmissions } from "../routes/websiteIntake";
 import { handleConfigurator } from "../routes/configurator";
@@ -77,6 +78,7 @@ async function routesRoot(
     ctx,
     url,
     {
+      "customer-events": handleProducerApi,
       health: handleHealth,
       configurator: handleConfigurator,
       projects: handleProjects,

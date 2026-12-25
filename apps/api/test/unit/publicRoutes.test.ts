@@ -7,7 +7,10 @@ describe("API public exposure", () => {
     const publicPatterns = [...config.matchAll(/pattern\s*=\s*"([^"]+)"/g)].map(
       (match) => match[1]
     );
-    expect(publicPatterns).toEqual(["api.from-trees.com/website-intake/*"]);
+    expect(publicPatterns).toEqual([
+      "api.from-trees.com/customer-events/v1/*",
+      "api.from-trees.com/website-intake/*",
+    ]);
     expect(config).toMatch(/^workers_dev\s*=\s*false\s*$/m);
   });
 });

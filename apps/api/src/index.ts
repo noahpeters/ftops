@@ -1,3 +1,4 @@
+import { processReceipt, recoverEvents, maintainEvents } from "./customerEvents/processing";
 import { retryFiles } from "./services/correspondence";
 import { retryRejections } from "./services/rejectedInquiries";
 import { retryInquiryReplies } from "./services/inquiryReplyIngestion";
@@ -20,6 +21,13 @@ import { enqueueMissingCustomerNoteFollowUps } from "./services/customerFollowUp
 
 export default {
   async fetch(request: Request, env: Env, ctx: ExecutionContext): Promise<Response> {
+    const url = new URL(request.url);
+    if (
+      url.hostname === "api.from-trees.com" &&
+      !url.pathname.startsWith("/website-intake/") &&
+      !url.pathname.startsWith("/customer-events/v1/")
+    )
+      return new Response(null, { status: 404 });
     if (request.method === "OPTIONS") {
       return noStore(corsPreflight(request));
     }
@@ -65,6 +73,15 @@ export default {
     _ctx: ExecutionContext
   ) {
     for (const msg of batch.messages) {
+      if ("customerReceipt" in msg.body && typeof msg.body.customerReceipt === "string") {
+        try {
+          await processReceipt(env, msg.body.customerReceipt);
+          msg.ack();
+        } catch {
+          msg.retry({ delaySeconds: 60 });
+        }
+        continue;
+      }
       if (isIngestQueueMessage(msg.body)) {
         await processIngestQueueMessage(msg.body, env);
         msg.ack();
@@ -85,6 +102,7 @@ export default {
   async scheduled(controller: ScheduledController, env: Env, ctx: ExecutionContext) {
     if (controller.cron === "* * * * *") {
       await Promise.all([
+        recoverEvents(env).catch(() => console.error("customer_event_recovery_failed")),
         retryRejections(env).catch(() => console.error("rejection_retry_failed")),
         retryInquiryReplies(env),
         retryFiles(env),
@@ -95,6 +113,7 @@ export default {
       return;
     }
     await Promise.all([
+      maintainEvents(env).catch(() => console.error("customer_event_cleanup_failed")),
       sendDailySummaries(env, new Date(controller.scheduledTime)),
       enqueueDueQuoSyncs(env),
       syncAllQuoConversations(env, new Date(controller.scheduledTime)),
