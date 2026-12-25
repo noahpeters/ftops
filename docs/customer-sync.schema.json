@@ -1,7 +1,7 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "title": "Private ApplicationApi POST /v1/customers · request",
-  "description": "The authenticated service channel determines the client. Each identity must match the bearer grant. See $defs for reply and supplemental access schemas.",
+  "description": "The authenticated service channel determines the client. Each identity must match the bearer grant. See $defs for reply schemas.",
   "$ref": "#/$defs/request",
   "$defs": {
     "request": {
@@ -599,30 +599,6 @@
         "ids",
         "cursor",
         "more"
-      ],
-      "additionalProperties": false
-    },
-    "grantRequest": {
-      "type": "object",
-      "properties": {
-        "workspaceId": {
-          "type": "string",
-          "maxLength": 256,
-          "minLength": 1
-        },
-        "authorizationId": {
-          "type": "string",
-          "maxLength": 256,
-          "minLength": 1
-        },
-        "enabled": {
-          "type": "boolean"
-        }
-      },
-      "required": [
-        "workspaceId",
-        "authorizationId",
-        "enabled"
       ],
       "additionalProperties": false
     },

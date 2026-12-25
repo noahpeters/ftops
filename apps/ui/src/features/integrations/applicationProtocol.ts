@@ -17,11 +17,17 @@ export function callbackUrl(value: string, approved: boolean) {
 }
 
 export function supported(scopes: string[]) {
-  return scopes.length === 1 && scopes[0] === "connection:verify";
+  return scopes[0] === "connection:verify" && scopes.length === 2 && scopes[1] === "customers:sync";
 }
 
 export function permissions(scopes: string[]) {
   return scopes
-    .map((scope) => (scope === "connection:verify" ? "Verify the connection" : scope))
+    .map((scope) =>
+      scope === "connection:verify"
+        ? "Verify the connection"
+        : scope === "customers:sync"
+          ? "search, create and update customers, contacts and addresses"
+          : scope
+    )
     .join(", ");
 }

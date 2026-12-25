@@ -1,6 +1,3 @@
-export const accessSql = `SELECT enabled FROM application_directory_access
-   WHERE workspace_id=? AND authorization_id=? ORDER BY sequence DESC LIMIT 1`;
-
 // Keep private CRM data, unshared names, consent, billing and document metadata
 // out of every result, including idempotent acknowledgments.
 export const versionSql = `coalesce((SELECT sequence FROM directory_revisions d

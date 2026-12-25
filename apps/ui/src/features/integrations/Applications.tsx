@@ -114,7 +114,12 @@ export function ApplicationConsent({ requestId }: { requestId: string }) {
           </div>
           <Section title="Requested permissions">
             {permissions(data.scopes)}
-            {supported(data.scopes) && <div>No customer or activity data will be shared.</div>}
+            {supported(data.scopes) && (
+              <div>
+                New customers and changes to linked records sync between these workspaces. No
+                activity history is shared.
+              </div>
+            )}
           </Section>
           <Select
             label="FTOPS workspace"

@@ -4,8 +4,8 @@ import { stableStringify } from "../lib/jsonStable";
 import type { Env } from "../lib/types";
 import { nowISO } from "../lib/utils";
 import type { DirectoryScope, SharedCustomer } from "./directory";
-import { accessSql, phoneDigits, projection, versionSql } from "./directoryProjection";
-import { fail } from "./registry";
+import { phoneDigits, projection, versionSql } from "./directoryProjection";
+import { directoryScopes, fail } from "./registry";
 
 // The duplicate check belongs in the same D1 transaction as the creation.
 // A candidate only triggers staff review. Nothing here picks a matching ID.
@@ -24,6 +24,8 @@ const candidates = `EXISTS (
 
 const contextSql =
   "workspace_id=? AND client_id=? AND installation_id=? AND external_workspace_id=?";
+// Re-check live consent in the D1 transaction, including replay reads.
+const directoryGrant = `EXISTS (SELECT 1 FROM application_authorizations WHERE id=? AND ${contextSql} AND status='connected' AND scopes=?)`;
 const childMembership = (table: "contacts" | "customer_addresses") => `
   NOT EXISTS(SELECT 1 FROM json_each(?) j WHERE NOT EXISTS
    (SELECT 1 FROM ${table} t WHERE t.workspace_id=c.workspace_id AND t.customer_id=c.id AND t.id=j.value))`;
@@ -41,6 +43,7 @@ export async function writeDirectory(
 ) {
   const { workspaceId, authorizationId, clientId, installationId, externalWorkspaceId } = scope;
   const context = [workspaceId, clientId, installationId, externalWorkspaceId];
+  const grant = [authorizationId, ...context, JSON.stringify(directoryScopes)];
   const kind = create ? "create" : "update";
   const fingerprint = await sha256Hex(stableStringify({ kind, localId, profile }));
   const now = nowISO(),
@@ -84,8 +87,7 @@ export async function writeDirectory(
      (id,workspace_id,client_id,installation_id,external_workspace_id,authorization_id,operation_id,
        local_id,customer_id,kind,fingerprint,written_at)
      SELECT ?,?,?,?,?,?,?,?,?,?,?,? WHERE
-      EXISTS (SELECT 1 FROM application_authorizations WHERE id=? AND ${contextSql} AND status='connected')
-      AND (${accessSql})=1
+      ${directoryGrant}
       AND NOT EXISTS(SELECT 1 FROM application_directory_writes WHERE ${contextSql} AND local_id=? AND customer_id<>?)
       AND ${condition}
      ON CONFLICT DO NOTHING`
@@ -99,10 +101,7 @@ export async function writeDirectory(
       kind,
       fingerprint,
       now,
-      authorizationId,
-      ...context,
-      workspaceId,
-      authorizationId,
+      ...grant,
       ...context,
       localId,
       id,
@@ -185,21 +184,10 @@ export async function writeDirectory(
     ).bind(JSON.stringify(assigned), workspaceId, id, claimId),
     env.DB.prepare(
       `SELECT fingerprint,result FROM application_directory_writes WHERE ${contextSql}
-     AND EXISTS (SELECT 1 FROM application_authorizations WHERE id=? AND ${contextSql} AND status='connected')
-     AND (${accessSql})=1
+     AND ${directoryGrant}
      AND (operation_id=? OR (?='create' AND kind='create' AND local_id=?))
      ORDER BY operation_id=? DESC LIMIT 1`
-    ).bind(
-      ...context,
-      authorizationId,
-      ...context,
-      workspaceId,
-      authorizationId,
-      operationId,
-      kind,
-      localId,
-      operationId
-    ),
+    ).bind(...context, ...grant, operationId, kind, localId, operationId),
   ];
   const batch = await env.DB.batch(statements);
   const prior = batch.at(-1)?.results[0] as { fingerprint: string; result: string } | undefined;

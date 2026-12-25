@@ -226,7 +226,6 @@ function isAllowed(path: string, method: string) {
       (path === "/integrations/applications" && normalizedMethod === "GET") ||
       (path === "/integrations/applications/consent" &&
         ["GET", "POST"].includes(normalizedMethod)) ||
-      (path === "/integrations/applications/customer-access" && normalizedMethod === "POST") ||
       (path === "/integrations/applications/revoke" && normalizedMethod === "POST")
     );
   }

@@ -1,10 +1,17 @@
-import { nowISO } from "../lib/utils";
 import { canAdminWorkspace, type Actor } from "../lib/access";
 import { sha256Hex } from "../lib/hash";
 import { json } from "../lib/http";
 import { staffIdentity } from "../lib/staffIdentity";
 import type { Env } from "../lib/types";
-import { applicationClients, fail, payload, randomSecret, revoke, validString } from "./registry";
+import {
+  allowedScopes,
+  applicationClients,
+  fail,
+  payload,
+  randomSecret,
+  revoke,
+  validString,
+} from "./registry";
 
 type Pending = {
   client_id: string;
@@ -32,7 +39,8 @@ async function consent(request: Request, env: Env, actor: Actor, body: Record<st
     .first<Pending>();
   if (!row) return expired();
   const client = applicationClients[row.client_id];
-  if (!client) return forbidden();
+  const scopes: unknown = JSON.parse(row.scopes);
+  if (!client || !allowedScopes(client, scopes)) return forbidden();
 
   // A workspace-scoped staff session may never use a global administrator flag to
   // escape its sign-in boundary. Other workspaces require their own sign-in.
@@ -52,10 +60,11 @@ async function consent(request: Request, env: Env, actor: Actor, body: Record<st
       applicationName: client.name,
       externalWorkspaceName: row.external_workspace_name,
       externalWorkspaceId: row.external_workspace_id,
-      scopes: JSON.parse(row.scopes),
+      scopes,
       workspaces,
       expiresAt: new Date(row.expires_at * 1000).toISOString(),
     });
+  if (body.scopes !== undefined) return fail();
   const redirect = new URL(client.redirectUri);
   redirect.searchParams.set("state", row.state);
   if (body.decision === "cancel") {
@@ -103,24 +112,6 @@ export async function handleApplications(
   )
     return forbidden();
 
-  // This approval cannot be inferred from verification-only consent.
-  if (request.method === "POST" && segments.length === 1 && segments[0] === "customer-access") {
-    const { authorizationId, enabled } = body;
-    if (!validString(authorizationId) || typeof enabled !== "boolean") return fail();
-    const clientId = await env.DB.prepare(
-      "SELECT client_id FROM application_authorizations WHERE id=? AND workspace_id=? AND status='connected'"
-    )
-      .bind(authorizationId, workspaceId)
-      .first<string>("client_id");
-    if (!clientId || !applicationClients[clientId]?.supplemental?.includes("customers:sync"))
-      return forbidden();
-    const result = await env.DB.prepare(
-      "INSERT INTO application_directory_access (workspace_id,authorization_id,enabled,changed_at,changed_by) SELECT workspace_id,id,?,?,? FROM application_authorizations WHERE id=? AND workspace_id=? AND client_id=? AND status='connected'"
-    )
-      .bind(Number(enabled), nowISO(), actor.email, authorizationId, workspaceId, clientId)
-      .run();
-    return result.meta.changes ? json({ ok: true, customerSync: enabled }) : forbidden();
-  }
   if (request.method === "GET" && !segments.length) {
     const result = await env.DB.prepare(
       `SELECT id AS authorizationId,client_id,installation_id AS installationId,

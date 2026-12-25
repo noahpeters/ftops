@@ -41,7 +41,7 @@
           "const": "https://cabinitron.com/api/applications/callback"
         },
         "scopes": {
-          "const": ["connection:verify"]
+          "const": ["connection:verify", "customers:sync"]
         },
         "state": {
           "type": "string",
@@ -210,7 +210,7 @@
           "maxLength": 256
         },
         "scopes": {
-          "const": ["connection:verify"]
+          "const": ["connection:verify", "customers:sync"]
         }
       },
       "required": ["authorizationId", "workspaceId", "workspaceName", "scopes"],
@@ -235,7 +235,7 @@
           "maxLength": 256
         },
         "scopes": {
-          "const": ["connection:verify"]
+          "const": ["connection:verify", "customers:sync"]
         },
         "accessToken": {
           "type": "string",

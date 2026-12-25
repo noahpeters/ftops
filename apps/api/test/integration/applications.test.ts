@@ -49,7 +49,7 @@ function staff(user: string, path: string, body?: object, site = origin) {
   if (user) staffIdentity.set(req, { email: user + "@example.test", native: true });
   return worker.fetch(req, fixture.env, {} as ExecutionContext);
 }
-async function create(id: string) {
+async function create(id: string, scopes = ["connection:verify", "customers:sync"]) {
   const refreshToken = randomSecret(),
     codeVerifier = randomSecret();
   const context = { installationId: "installation-" + id, externalWorkspaceId: id };
@@ -58,7 +58,7 @@ async function create(id: string) {
     ...context,
     externalWorkspaceName: "Business " + id,
     redirectUri: client.redirectUri,
-    scopes: client.scopes,
+    scopes,
     state: randomSecret(),
     codeChallenge: await challenge(codeVerifier),
     refreshChallenge: await challenge(refreshToken),
@@ -86,8 +86,12 @@ async function create(id: string) {
   return { context, requestId, details, approve, consentPath, consent, refreshToken };
 }
 
-async function connect(id: string, workspaceId: string) {
-  const attempt = await create(id);
+async function connect(
+  id: string,
+  workspaceId: string,
+  scopes = ["connection:verify", "customers:sync"]
+) {
+  const attempt = await create(id, scopes);
   const exchange = await attempt.consent(workspaceId);
   const result = await privateApi("token", exchange);
   expect(result.status).toBe(200);
@@ -97,6 +101,7 @@ async function connect(id: string, workspaceId: string) {
     workspaceId: string;
   };
   expect(payload.workspaceId).toBe(workspaceId);
+  expect(payload).toMatchObject({ scopes });
   const context = { ...attempt.context, workspaceId, authorizationId: payload.authorizationId };
   return {
     ...attempt,
@@ -137,6 +142,12 @@ describe("Private workspace authorization", () => {
     for (const extra of [
       { clientId: "another" },
       { scopes: ["customers:read"] },
+      { scopes: [] },
+      { scopes: ["connection:verify"] },
+      { scopes: ["customers:sync"] },
+      { scopes: ["customers:sync", "connection:verify"] },
+      { scopes: ["connection:verify", "connection:verify"] },
+      { scopes: ["connection:verify", "customers:sync", "admin"] },
       { redirectUri: client.redirectUri + "/other" },
     ]) {
       expect((await privateApi("requests", { ...a.details, ...extra })).status).toBe(400);
@@ -163,6 +174,7 @@ describe("Private workspace authorization", () => {
       expect((await privateApi("token", { ...exchange, ...extra })).status).toBe(401);
     }
     expect((await privateApi("token", { ...exchange, workspaceId: "Y" })).status).toBe(400);
+    expect((await privateApi("token", { ...exchange, scopes: client.scopes })).status).toBe(400);
     const responses = await Promise.all([
       privateApi("token", exchange),
       privateApi("token", exchange),
@@ -224,6 +236,27 @@ describe("Private workspace authorization", () => {
     expect((await privateApi("verify", b.context, b.token)).status).toBe(200);
     expect((await privateApi("revoke", b.context, b.token)).status).toBe(200);
     expect((await privateApi("verify", b.context, b.token)).status).toBe(401);
+  });
+
+  it("rejects verification-only requests and codes left pending before rollout, retaining revocation for historical grants", async () => {
+    const issued = await create("old-code");
+    const exchange = await issued.consent("X");
+    const pending = await create("old-request");
+    const active = await connect("old-grant", "X");
+    const oldScopes = JSON.stringify(["connection:verify"]);
+    await fixture.db.batch([
+      fixture.db
+        .prepare("UPDATE application_requests SET scopes=? WHERE id IN (?,?)")
+        .bind(oldScopes, issued.requestId, pending.requestId),
+      fixture.db
+        .prepare("UPDATE application_authorizations SET scopes=? WHERE id=?")
+        .bind(oldScopes, active.context.authorizationId),
+    ]);
+    expect((await staff("x", pending.consentPath)).status).toBe(403);
+    expect((await pending.approve("X")).status).toBe(403);
+    expect((await privateApi("token", exchange)).status).toBe(401);
+    expect((await privateApi("revoke", active.context, active.token)).status).toBe(200);
+    expect((await privateApi("token", active.refresh)).status).toBe(401);
   });
 
   it("rejects expired authorization codes before granting access", async () => {
@@ -292,18 +325,11 @@ function sample(name: string): SharedCustomer {
 type Auth = Awaited<ReturnType<typeof connect>>;
 type Result = { customer: SharedCustomer; assigned: Record<string, string> };
 
-function access(a: Auth, enabled: boolean, user = a.context.workspaceId.toLowerCase()) {
-  const { workspaceId, authorizationId } = a.context;
-  return staff(user, "/customer-access", { workspaceId, authorizationId, enabled });
-}
-
 function directory(a: Auth, action: string, params: object) {
   return privateApi("customers", { ...a.context, action, ...params }, a.token);
 }
 async function directoryAdmin(id: string, workspace = "X") {
-  const a = await connect(id, workspace);
-  expect((await access(a, true)).status).toBe(200);
-  return a;
+  return connect(id, workspace, ["connection:verify", "customers:sync"]);
 }
 
 async function add(a: Auth, name: string) {
@@ -334,38 +360,60 @@ async function local(path: string, body: object, method = "POST") {
 }
 
 describe("Authorized customer directory", () => {
-  it("keeps verification grants read-blind until a separate scoped administrator grant and after revocation", async () => {
+  it("rejects incomplete grants and never expands permissions on refresh", async () => {
     const a = await connect("read-blind", "X"),
       b = await directoryAdmin("read-blind-y", "Y");
-    expect((await directory(a, "search", { q: "" })).status).toBe(403);
-    await expect((await privateApi("verify", a.context, a.token)).json()).resolves.toMatchObject({
-      customerSync: false,
+    const scopes = ["connection:verify", "customers:sync"];
+    const legacy = { ...a.context };
+    // Model a grant that predates directory support, including an unexpired access token.
+    await fixture.db
+      .prepare("UPDATE application_authorizations SET scopes=? WHERE id=?")
+      .bind(JSON.stringify(["connection:verify"]), legacy.authorizationId)
+      .run();
+    expect((await privateApi("verify", legacy, a.token)).status).toBe(403);
+    for (const action of ["search", "get", "batch", "changes", "create", "update"])
+      expect((await directory(a, action, {})).status).toBe(403);
+    expect((await privateApi("token", { ...a.refresh, scopes })).status).toBe(400);
+    const refresh = (await (await privateApi("token", a.refresh)).json()) as {
+      accessToken: string;
+      scopes: string[];
+    };
+    expect(refresh.scopes).toEqual(["connection:verify"]);
+    expect(
+      (await directory({ ...a, token: refresh.accessToken }, "search", { q: "" })).status
+    ).toBe(403);
+
+    const pending = await create("read-blind", scopes);
+    expect(await (await staff("x", pending.consentPath)).json()).toMatchObject({
+      scopes,
+      workspaces: [{ id: "X", name: "Workspace X" }],
     });
-    expect((await access(a, true, "y")).status).toBe(403);
-    expect((await access(b, true, "m")).status).toBe(403);
-    expect((await access(a, true, "")).status).toBe(403);
+    expect((await pending.approve("X", "y")).status).toBe(403);
     expect(
       (
-        await staff(
-          "x",
-          "/customer-access",
-          { ...a.context, enabled: true },
-          "https://other.example.test"
-        )
+        await staff("x", "/consent", {
+          requestId: pending.requestId,
+          decision: "approve",
+          workspaceId: "X",
+          scopes: ["connection:verify"],
+        })
       ).status
-    ).toBe(403);
-    expect((await access(a, true)).status).toBe(200);
-    expect(await (await privateApi("verify", a.context, a.token)).json()).toMatchObject({
-      customerSync: true,
-    });
-    expect((await directory(a, "search", { q: "" })).status).toBe(200);
-    expect((await access(a, false)).status).toBe(200);
-    expect((await directory(a, "changes", { cursor: 0 })).status).toBe(403);
-    await access(a, true);
-    const renewed = await connect("read-blind", "X");
+    ).toBe(400);
+    expect(
+      (await staff("x", "/consent", { requestId: pending.requestId, decision: "cancel" })).status
+    ).toBe(200);
+    expect((await directory(a, "search", { q: "" })).status).toBe(403);
+
+    const renewed = await directoryAdmin("read-blind");
     expect((await directory(a, "search", { q: "" })).status).toBe(401);
-    expect((await directory(renewed, "search", { q: "" })).status).toBe(403);
-    await access(renewed, true);
+    expect((await directory(renewed, "search", { q: "" })).status).toBe(200);
+    expect(await (await privateApi("verify", renewed.context, renewed.token)).json()).toEqual({
+      authorizationId: renewed.context.authorizationId,
+      workspaceId: "X",
+      workspaceName: "Workspace X",
+      scopes,
+    });
+    expect(await (await privateApi("token", renewed.refresh)).json()).toMatchObject({ scopes });
     expect((await staff("x", "/revoke", renewed.context)).status).toBe(200);
     expect((await directory(renewed, "changes", { cursor: 0 })).status).toBe(401);
     expect((await directory(b, "changes", { cursor: 0 })).status).toBe(200);
