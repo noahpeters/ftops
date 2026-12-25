@@ -60,6 +60,7 @@ it("restricts workspace administration, reports receipt health and audits staff 
     expect(
       (await request("", setup, "POST", admin, "default", "https://other.example.test")).status
     ).toBe(403);
+    expect((await request("", { ...setup, producer: "x".repeat(65536) })).status).toBe(413);
     const created = await request("", setup);
     expect(created.status).toBe(201);
     expect(created.headers.get("Cache-Control")).toBe("no-store");

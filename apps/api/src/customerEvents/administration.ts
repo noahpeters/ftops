@@ -3,6 +3,7 @@ import { badRequest, forbidden, json, methodNotAllowed, notFound } from "../lib/
 import type { Env } from "../lib/types";
 import { issueProducer, producerSettings, updateProducer, type ProducerRow } from "./auth";
 import { EventError } from "./contract";
+import { readJson } from "./request";
 import { administerEvent } from "./processing";
 
 const pageSize = 25;
@@ -126,7 +127,7 @@ async function queuePage(env: Env, workspace: string, id: string, params: URLSea
 }
 
 async function payload(request: Request) {
-  const data: unknown = await request.json().catch(() => null);
+  const data: unknown = await readJson(request, 65536);
   if (!data || typeof data !== "object" || Array.isArray(data))
     throw new EventError("invalid_request", 400);
   return data as Record<string, unknown>;
