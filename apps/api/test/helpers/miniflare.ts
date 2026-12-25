@@ -8,7 +8,11 @@ import { route } from "../../src/lib/router";
 
 const migrationsDir = join(process.cwd(), "migrations");
 
-export async function createTestEnv(options?: { env?: Record<string, unknown>; script?: string }) {
+export async function createTestEnv(options?: {
+  env?: Record<string, unknown>;
+  script?: string;
+  eventQueue?: boolean;
+}) {
   const canListen = await canListenOnLocalhost();
   if (!canListen) {
     return null;
@@ -17,6 +21,13 @@ export async function createTestEnv(options?: { env?: Record<string, unknown>; s
     const mf = new Miniflare({
       script: options?.script ?? "export default { fetch() { return new Response('ok'); } }",
       modules: true,
+      ...(options?.eventQueue
+        ? {
+            compatibilityFlags: ["nodejs_compat"],
+            queueProducers: { EVENT_QUEUE: "test-events" },
+            queueConsumers: { "test-events": { maxBatchSize: 1, maxBatchTimeout: 1 } },
+          }
+        : {}),
       // Tests use local bindings and do not need live request.cf metadata.
       cf: false,
       d1Databases: { DB: "test-db" },

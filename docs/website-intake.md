@@ -53,9 +53,9 @@ Content-Type: application/json
 
 There are no workspace/customer/contact parameters, cookies, or user identity headers
 in the intake contract. The integration ID is a selector, not a credential. Its active
-provider and credential must match. The API Worker deployment installs only the public route
-`api.from-trees.com/website-intake/*`; integration authentication still runs inside
-ftops. Staff CRUD endpoints remain behind the UI service binding. Do not add a broad
+provider and credential must match. The API Worker exposes the narrow website route
+`api.from-trees.com/website-intake/*` and the [customer event API](customer-events.md)
+under `api.from-trees.com/customer-events/v1/*`. Each path authenticates its own integration credentials. Staff CRUD endpoints remain behind the UI service binding. Do not add a broad
 `api.from-trees.com/*` route to the API Worker. A POST without credentials should return
 `401 invalid_integration_credential`, not a routing 404.
 

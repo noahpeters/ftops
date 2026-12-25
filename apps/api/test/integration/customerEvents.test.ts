@@ -34,7 +34,11 @@ const specimen = {
 };
 const master = "ab".repeat(32);
 async function setup(script?: string) {
-  const context = await createTestEnv({ script, env: { INTEGRATIONS_MASTER_KEY: master } });
+  const context = await createTestEnv({
+    script,
+    eventQueue: Boolean(script),
+    env: { INTEGRATIONS_MASTER_KEY: master },
+  });
   if (!context) throw Error("D1 emulator required");
   const { db, env } = context;
   await db
@@ -203,19 +207,34 @@ it("accepts authenticated raw uploads in workerd and claims both files atomicall
       stdin: {
         resolveDir: process.cwd(),
         contents: `
- import {handleProducerApi} from "./src/customerEvents/api"
- export default {fetch(request,env){
- return handleProducerApi(new URL(request.url).pathname.split("/").slice(2),request,{...env,INTEGRATIONS_MASTER_KEY:"${master}",EVENT_QUEUE:{send:async()=>{}}})
- }}`,
+ import worker from "./src/index"
+ export default {
+   fetch(request,env,ctx){return worker.fetch(request,{...env,INTEGRATIONS_MASTER_KEY:"${master}"},ctx)},
+   queue:worker.queue
+ }`,
       },
       write: false,
       bundle: true,
       format: "esm",
+      platform: "node",
+      // Supply the CommonJS builtin resolver used by the existing mail parser.
+      banner: {
+        js: 'import {createRequire} from "node:module"; const builtin=createRequire("file:///worker.js"); const require=name=>builtin(name).default ?? builtin(name);',
+      },
       target: "es2022",
     })
   ).outputFiles[0].text;
   const { db, mf, env, p } = await setup(script);
   try {
+    const staffHeaders = { "x-debug-user-email": "synthetic@example.test" };
+    expect((await mf.dispatchFetch(root + "health", { headers: staffHeaders })).status).toBe(401);
+    expect(
+      (
+        await mf.dispatchFetch("https://api.from-trees.com/customers/one", {
+          headers: { ...staffHeaders, authorization: "Bearer " + p.credential },
+        })
+      ).status
+    ).toBe(404);
     async function call(path: string, body?: unknown) {
       const data = typeof body === "string" ? body : JSON.stringify(body);
       return mf.dispatchFetch(root + path, {
@@ -263,7 +282,15 @@ it("accepts authenticated raw uploads in workerd and claims both files atomicall
     const { id } = (await result.json()) as { id: string };
     expect((await call("events", event)).status).toBe(200);
     expect((await call("events", { ...event, externalId: "reuse" })).status).toBe(422);
-    await processReceipt(env, id);
+    await vi.waitFor(
+      async () => {
+        expect(await (await call("results/" + id)).json()).toMatchObject({
+          state: "processed",
+          attempts: 1,
+        });
+      },
+      { timeout: 10000, interval: 150 }
+    );
     expect(await (await call("attachments/" + pdf + "/blob")).text()).toContain("%PDF");
     expect(
       await db.prepare("SELECT count(*) n FROM event_files WHERE event_id=?").bind(id).first("n")
