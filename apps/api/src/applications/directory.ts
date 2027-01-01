@@ -188,18 +188,22 @@ async function profiles(env: Env, workspace: string, ids: string[]) {
 
 async function search(env: Env, workspace: string, q: string, offset: number) {
   const digits = /^[+\d().\s-]+$/.test(q) ? q.replace(/\D/g, "") : "";
+  // A full +1 query can trigger duplicate review against a domestic number.
+  // Match the exact ten digits too, without shortening other international queries.
+  const domestic = /^1[0-9]{10}$/.test(digits) ? digits.slice(1) : null;
   const rows = await env.DB.prepare(
-    `WITH query AS (SELECT lower(?) term,? digits)
+    `WITH query AS (SELECT lower(?) term,? digits,? domestic)
    SELECT c.id FROM customers c,query WHERE c.workspace_id=? AND (
    instr(lower(c.display_name),term)>0 OR instr(lower(c.company_name),term)>0
    OR EXISTS(SELECT 1 FROM contacts p WHERE p.workspace_id=c.workspace_id AND p.customer_id=c.id AND
      (instr(lower(p.display_name),term)>0 OR instr(lower(p.email),term)>0
-     OR instr(lower(p.phone),term)>0 OR (digits!='' AND instr(${phoneDigits},digits)>0)))
+     OR instr(lower(p.phone),term)>0 OR (digits!='' AND instr(${phoneDigits},digits)>0)
+     OR (domestic IS NOT NULL AND ${phoneDigits}=domestic)))
    OR EXISTS(SELECT 1 FROM customer_addresses a WHERE a.workspace_id=c.workspace_id AND a.customer_id=c.id AND a.archived_at IS NULL
      AND instr(lower(coalesce(a.line1,'')||' '||coalesce(a.line2,'')||' '||coalesce(a.city,'')||' '||coalesce(a.region,'')||' '||coalesce(a.postal_code,'')||' '||coalesce(a.country,'')),term)>0))
    ORDER BY c.display_name COLLATE NOCASE,c.id LIMIT 16 OFFSET ?`
   )
-    .bind(q, digits, workspace, offset)
+    .bind(q, digits, domestic, workspace, offset)
     .all<{ id: string }>();
   const ids = rows.results.slice(0, 15).map((row) => row.id);
   return json({ items: await profiles(env, workspace, ids), more: rows.results.length > 15 });

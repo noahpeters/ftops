@@ -512,6 +512,67 @@ describe("Authorized customer directory", () => {
     expect(await (await directory(other, "get", { id: x.id })).json()).toEqual({ customer: x });
   });
 
+  it("finds domestic phone candidates with a +1 query before duplicate review", async () => {
+    const a = await directoryAdmin("phone-lookup");
+    const { customer } = await local("", { workspaceId: "X", displayName: "Local phone fixture" });
+    await local("/" + customer.id + "/contacts", {
+      displayName: "Phone fixture",
+      phone: "(415) 555-0167",
+      isPrimary: true,
+    });
+    const international = await directory(a, "search", { q: "+44 415 555 0167" });
+    expect(await international.json()).toEqual({ items: [], more: false });
+    const draft = sample("phone-draft");
+    draft.contacts[0].phone = "+1 415 555 0167";
+    const create = await directory(a, "create", {
+      localId: "phone-draft",
+      operationId: "phone-attempt",
+      customer: draft,
+      confirmed: false,
+    });
+    expect(create.status).toBe(409);
+    expect(await create.json()).toEqual({ error: "possible_match" });
+    for (const q of ["4155550167", "+1 (415) 555-0167", "14155550167"]) {
+      const result = (await (await directory(a, "search", { q })).json()) as {
+        items: SharedCustomer[];
+      };
+      expect(
+        result.items.map((row) => row.id),
+        q
+      ).toEqual([customer.id]);
+    }
+  });
+
+  it("keeps ambiguous names separate, scoped and stable across read-only lookups", async () => {
+    const a = await directoryAdmin("matching-x");
+    const b = await directoryAdmin("matching-y", "Y");
+    const name = "shared-fixture-label";
+    const first = await local("", {
+      workspaceId: "X",
+      displayName: name,
+      companyName: "Fixture Cedar",
+    });
+    const second = await local("", {
+      workspaceId: "X",
+      displayName: name,
+      companyName: "Fixture Birch",
+    });
+    const foreign = await add(b, name);
+    const lookup = async (q: string) =>
+      ((await (await directory(a, "search", { q })).json()) as { items: SharedCustomer[] }).items;
+    const matches = await lookup(name);
+    expect(matches.map((row) => row.id)).toEqual([first.customer.id, second.customer.id].sort());
+    expect(await lookup("fixture cedar")).toEqual([
+      matches.find((row) => row.id === first.customer.id),
+    ]);
+    for (const row of matches) {
+      const detail = (await (await directory(a, "get", { id: row.id })).json()) as Result;
+      expect(detail.customer).toEqual(row);
+    }
+    expect((await directory(a, "get", { id: foreign.id })).status).toBe(404);
+    expect(await lookup(name)).toEqual(matches);
+  });
+
   it("captures existing staff writes and searches by name, contact, email, formatted phone and street", async () => {
     const a = await directoryAdmin("native");
     const {
