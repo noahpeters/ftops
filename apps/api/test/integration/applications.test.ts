@@ -342,6 +342,22 @@ async function directoryAdmin(id: string, workspace = "X") {
   return connect(id, workspace, fullScopes);
 }
 
+async function changes(grant: Auth, cursor: number) {
+  const response = await directory(grant, "changes", { cursor });
+  expect(response.status).toBe(200);
+  return response.json() as Promise<{ cursor: number; ids: string[]; more: boolean }>;
+}
+
+async function currentCursor(grant: Auth) {
+  let cursor = 0;
+  for (;;) {
+    const page = await changes(grant, cursor);
+    if (!page.more) return page.cursor;
+    expect(page.cursor).toBeGreaterThan(cursor);
+    cursor = page.cursor;
+  }
+}
+
 async function add(a: Auth, name: string) {
   const result = await directory(a, "create", {
     customer: sample(name),
@@ -801,6 +817,91 @@ describe("Authorized customer directory", () => {
     expect(restored.customer.addresses.filter((a) => a.isPrimary)).toEqual([billing]);
   });
 
+  it("keeps contact edits consistent across search, get and batch after retries and stale writes", async () => {
+    const auth = await directoryAdmin("contact-roundtrip");
+    const created = await add(auth, "roundtrip");
+    const id = created.id;
+    const contact = created.contacts[0];
+    const read = async () => {
+      const response = await directory(auth, "get", { id });
+      expect(response.status).toBe(200);
+      const result = (await response.json()) as Result & { localId: string };
+      expect(result.localId).toBe("roundtrip");
+      return result.customer;
+    };
+    const checkViews = async (expected: SharedCustomer) => {
+      const search = await directory(auth, "search", { q: expected.contacts[0].email, offset: 0 });
+      expect(await search.json()).toEqual({ items: [expected], more: false });
+      expect(await read()).toEqual(expected);
+      expect(await (await directory(auth, "batch", { ids: [id] })).json()).toEqual({
+        items: [expected],
+      });
+    };
+    await checkViews(created);
+    const update = {
+      localId: "roundtrip",
+      operationId: "edit-contact",
+      customer: { ...created, contacts: [{ ...contact, email: "edited@example.test" }] },
+    };
+    const saved = (await (await directory(auth, "update", update)).json()) as Result;
+    expect(saved.customer.version).toBeGreaterThan(created.version);
+    expect(saved.customer.contacts).toEqual(update.customer.contacts);
+    await checkViews(saved.customer);
+    await local("/" + id + "/contacts/" + contact.id, { email: "staff@example.test" }, "PATCH");
+    const current = await read();
+    expect(current.version).toBeGreaterThan(saved.customer.version);
+    expect(current.contacts).toEqual([{ ...contact, email: "staff@example.test" }]);
+    // A retry after a lost response returns the old receipt without undoing the staff edit.
+    expect(await (await directory(auth, "update", update)).json()).toEqual(saved);
+    const stale = await directory(auth, "update", {
+      ...update,
+      operationId: "stale-contact",
+      customer: saved.customer,
+    });
+    expect(stale.status).toBe(409);
+    expect(await stale.json()).toEqual({ error: "conflict" });
+    await checkViews(current);
+  });
+
+  it("recovers a missed contact edit from the saved cursor after expiration, revocation and reconnect", async () => {
+    const auth = await directoryAdmin("catchup");
+    const { id, contacts, version } = await add(auth, "backlog");
+    const cursor = await currentCursor(auth);
+    await fixture.db
+      .prepare("UPDATE application_access SET expires_at=0 WHERE authorization_id=?")
+      .bind(auth.context.authorizationId)
+      .run();
+    expect((await directory(auth, "changes", { cursor })).status).toBe(401);
+    const refresh = await privateApi("token", auth.refresh);
+    expect(refresh.status).toBe(200);
+    const renewed = {
+      ...auth,
+      token: ((await refresh.json()) as { accessToken: string }).accessToken,
+    };
+    expect(await changes(renewed, cursor)).toEqual({ cursor, ids: [], more: false });
+    expect((await staff("x", "/revoke", auth.context)).status).toBe(200);
+    await local("/" + id + "/contacts/" + contacts[0].id, { role: "Planner" }, "PATCH");
+    expect((await directory(renewed, "batch", { ids: [id] })).status).toBe(401);
+    expect((await privateApi("token", auth.refresh)).status).toBe(401);
+    const replacement = await directoryAdmin("catchup");
+    const page = await changes(replacement, cursor);
+    expect(page.ids).toEqual([id]);
+    expect(page.cursor).toBeGreaterThan(cursor);
+    // Retry before committing the cursor, as a worker would after missing the batch response.
+    expect(await changes(replacement, cursor)).toEqual(page);
+    const batch = await directory(replacement, "batch", { ids: page.ids });
+    const { items } = (await batch.json()) as { items: SharedCustomer[] };
+    expect(items).toHaveLength(1);
+    expect(items[0].id).toBe(id);
+    expect(items[0].version).toBeGreaterThan(version);
+    expect(items[0].contacts).toEqual([{ ...contacts[0], role: "Planner" }]);
+    expect(await changes(replacement, page.cursor)).toEqual({
+      cursor: page.cursor,
+      ids: [],
+      more: false,
+    });
+  });
+
   it("serializes concurrent updates and bounds directory and change pages", async () => {
     const a = await directoryAdmin("paging"),
       c = await add(a, "concurrent");
@@ -814,6 +915,8 @@ describe("Authorized customer directory", () => {
       )
     );
     expect(replies.map((r) => r.status).sort()).toEqual([200, 409]);
+    // Start after prior fixtures and the concurrent write in this workspace.
+    const cursor = await currentCursor(a);
     await fixture.db
       .prepare(
         `WITH RECURSIVE pages(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM pages WHERE i<102)
@@ -834,18 +937,24 @@ describe("Authorized customer directory", () => {
       (await directory(a, "batch", { ids: Array.from({ length: 16 }, (_, i) => "page-" + i) }))
         .status
     ).toBe(400);
-    const feed = (await (await directory(a, "changes", { cursor: 0 })).json()) as {
-      ids: string[];
-      cursor: number;
-      more: boolean;
-    };
+    const feed = await changes(a, cursor);
     expect(feed.more).toBe(true);
     expect(feed.ids.length).toBe(100);
-    const tail = (await (await directory(a, "changes", { cursor: feed.cursor })).json()) as {
-      ids: string[];
-      more: boolean;
-    };
+    const tail = await changes(a, feed.cursor);
     expect(tail.more).toBe(false);
     expect(tail.ids.some((id) => feed.ids.includes(id))).toBe(false);
+    // Drain a backlog larger than both page limits without relying on batch ordering.
+    const refreshed = new Set<string>();
+    for (const { ids } of [feed, tail]) {
+      for (let start = 0; start < ids.length; start += 15) {
+        const chunk = ids.slice(start, start + 15);
+        const response = await directory(a, "batch", { ids: chunk });
+        expect(response.status).toBe(200);
+        const { items } = (await response.json()) as { items: SharedCustomer[] };
+        expect(items.map((item) => item.id).sort()).toEqual(chunk.sort());
+        for (const item of items) refreshed.add(item.id);
+      }
+    }
+    expect(refreshed).toEqual(new Set(Array.from({ length: 102 }, (_, i) => "page-" + (i + 1))));
   });
 });
